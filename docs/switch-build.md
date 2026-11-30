@@ -69,3 +69,65 @@ For the hardware comparison, use the same game archive and settings on both
 builds. Select 60 FPS, enable VSync and use 1× internal resolution with low
 resolution mode off and MSAA at 1×. Use stock clocks with external overrides
 disabled. Verify the resolutions and frame cadence on the console.
+
+## Stock-clock comparison protocol
+
+Keep the application and game archive hashes, save, controller input route,
+configuration and firmware fixed between renderers. Use the same internal and
+physical output size for each pair, 1280×720 in handheld mode and 1920×1080
+docked. Disable external clock overrides and record the stock CPU, GPU and EMC
+profiles for the console and mode before inspecting candidate results.
+
+Use these four routes in both modes. For steady-state scoring, repeat each
+route twice per renderer with warm caches after ten minutes of continuous
+play. Keep the same save and repeat the same controller input sequence for
+each pair. Each window begins at the route's cue and lasts 30 seconds of
+display refresh intervals. Preserve the cue and full window in the raw capture.
+
+| Route | Start cue and action |
+| --- | --- |
+| Title and file select | Start at the first fully visible title screen. Press Start at five seconds and leave the file menu visible. |
+| Castle grounds | Start at the first controllable frame outside the castle on a loaded save. Take the path from the spawn point to the front door, turn before entering, and return to the spawn point. |
+| Bob-omb Battlefield | Start at the first controllable frame after course entry. Cross the first bridge along the ground route, then return toward the spawn point. |
+| Bowser in the Dark World | Start at the first controllable frame after entering. Advance to the first flame and moving-platform section and keep the route and camera sequence consistent. |
+
+Run the same routes once with fresh test directories to measure startup, shader
+misses, and first-visit stalls. Keep cold runs distinct from the steady-state
+windows. Keep records of crashes, incomplete runs and invalid captures. Check the
+title, file select, gameplay, menu, game speed, and audio on both builds. Check
+dock/undock and suspend/resume separately, retaining capture before and after
+each transition.
+
+### Display evidence
+
+Capture the physical output with a refresh-resolved method. For direct HDMI
+capture, use a native unscaled stream that preserves repeated refreshes and
+document the capture device's timestamp and drop reporting. Handheld capture
+requires independently resolved panel refresh times and a clear view of the
+frame marker. An optical recording with unreadable refresh boundaries or a
+capture path that duplicates frames to fill missing packets leaves the cadence
+result inconclusive. Qualify the capture path with known repeats and skips
+before the comparison.
+
+The marker is in the upper-left corner of the final composite. The device trace
+binds each identity to a game tick and interpolation phase. Use the original
+unscaled direct capture file with `tools/switch/decode-display.py` to produce
+`refresh,ns,frame` rows. Preserve source timestamps and every repeated frame.
+The decoder verifies marker sync and CRC. It cannot certify the capture
+device's frame delivery or infer physical refreshes from an optical recording.
+
+```bash
+tools/switch/decode-display.py capture.mkv --size 1920x1080 \
+    --first "$first_refresh" --last "$last_refresh" > display.csv
+tools/switch/score-trace.py device.csv display.csv --size 1920x1080 \
+    --first-refresh "$first_refresh" --last-refresh "$last_refresh" \
+    --refresh-hz "$measured_refresh_hz" --stock-clocks "$stock_cpu_hz,$stock_gpu_hz,$stock_emc_hz"
+```
+
+Use one `--stock-clocks` argument for each independently confirmed stock
+profile expected in the window. Keep the raw video, device CSV, display CSV
+and scorer output together with the source, NRO and configuration hashes.
+Display rows provide the cadence evidence. Device timings identify CPU
+intervals, including nested work and waits, and can overlap. A GPU duration
+needs validated GPU timestamps. Successful presentation calls provide frame
+identity correlation with the capture.
