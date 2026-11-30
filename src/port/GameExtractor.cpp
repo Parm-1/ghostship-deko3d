@@ -617,6 +617,10 @@ bool GameExtractor::GenerateOTR(std::string appShortName) {
     return false;
 }
 
+bool GameExtractor::Parse(std::atomic<size_t>& totalAssets, std::string appShortName) {
+    return false;
+}
+
 bool GameExtractor::GenerateOTR(std::atomic<size_t>& assetCount, std::string appShortName) {
     return false;
 }
