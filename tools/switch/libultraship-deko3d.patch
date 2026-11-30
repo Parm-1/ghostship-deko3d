@@ -58,7 +58,7 @@ index 4d6ef9c1830aaece50a530506ccf655a5e858ca6..230dd75f558b92e0690ae8cc70755565
              void* Window;           ///< SDL_Window*
              SDL_Renderer* Renderer; ///< SDL_Renderer* (for Metal layer)
 diff --git a/include/fast/Fast3dWindow.h b/include/fast/Fast3dWindow.h
-index c692f2c3803579138d73717aec9cd3175d67ba6f..bcc7b994e512c56e3f6e7861e41fc5a1cdad107f 100644
+index c692f2c3803579138d73717aec9cd3175d67ba6f..3be45ca4f7d2530fa209e167e1f4f5b25154c473 100644
 --- a/include/fast/Fast3dWindow.h
 +++ b/include/fast/Fast3dWindow.h
 @@ -30,6 +30,7 @@ enum WindowBackend {
@@ -69,6 +69,16 @@ index c692f2c3803579138d73717aec9cd3175d67ba6f..bcc7b994e512c56e3f6e7861e41fc5a1
  };
  
  /**
+@@ -63,6 +64,9 @@ class Fast3dWindow : public Ship::Window {
+     ~Fast3dWindow();
+ 
+     void Close() override;
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++    void ShutdownNativeRenderer();
++#endif
+     void RunGuiOnly() override;
+     void StartFrame() override;
+     void EndFrame() override;
 diff --git a/include/fast/backends/gfx_deko3d.h b/include/fast/backends/gfx_deko3d.h
 index b4966761943536461d13e9e69c9da4831fdad2d4..c788d3dd9953686a19d3ee4e239a4136d08fa20a 100644
 --- a/include/fast/backends/gfx_deko3d.h
@@ -297,7 +307,7 @@ index f33a1be1cda03ba12c20b7510da5e585dc8a3314..b77e6e1ed09d49fc0218ea93fb8f8189
          case WindowBackend::FAST3D_SDL_OPENGL:
              ImGui_ImplOpenGL3_RenderDrawData(data);
 diff --git a/src/fast/Fast3dWindow.cpp b/src/fast/Fast3dWindow.cpp
-index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..7e3ede314c70944fbbed0f3f3c4da01ac83ddb46 100644
+index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..6320fb37b2f188200fcbc89f27a73963389e8dd1 100644
 --- a/src/fast/Fast3dWindow.cpp
 +++ b/src/fast/Fast3dWindow.cpp
 @@ -21,6 +21,10 @@
@@ -322,16 +332,14 @@ index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..7e3ede314c70944fbbed0f3f3c4da01a
      AddAvailableWindowBackend(WindowBackend::FAST3D_SDL_OPENGL);
  #endif
  #ifdef ENABLE_VULKAN
-@@ -93,7 +99,15 @@ Fast3dWindow::Fast3dWindow(std::shared_ptr<Ship::Config> config,
+@@ -93,11 +99,25 @@ Fast3dWindow::Fast3dWindow(std::shared_ptr<Ship::Config> config,
  
  Fast3dWindow::~Fast3dWindow() {
      SPDLOG_DEBUG("destruct fast3dwindow");
 -    mInterpreter->Destroy();
 +#ifdef GHOSTSHIP_SWITCH_DEKO3D
 +    // The renderer releases the NWindow before SDL destroys its video window.
-+    if (mRenderingApi) {
-+        static_cast<GfxRenderingAPIDeko3d*>(mRenderingApi)->Shutdown();
-+    }
++    ShutdownNativeRenderer();
 +#endif
 +    if (mWindowManagerApi) {
 +        mInterpreter->Destroy();
@@ -339,7 +347,19 @@ index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..7e3ede314c70944fbbed0f3f3c4da01a
      delete mRenderingApi;
      delete mWindowManagerApi;
  }
-@@ -140,6 +154,13 @@ void Fast3dWindow::OnInit(const nlohmann::json& initArgs) {
+ 
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++void Fast3dWindow::ShutdownNativeRenderer() {
++    if (mRenderingApi) {
++        static_cast<GfxRenderingAPIDeko3d*>(mRenderingApi)->Shutdown();
++    }
++}
++#endif
++
+ void Fast3dWindow::OnInit(const nlohmann::json& initArgs) {
+     Window::OnInit(initArgs);
+     auto self = std::dynamic_pointer_cast<Fast3dWindow>(GetSharedComponent());
+@@ -140,6 +160,13 @@ void Fast3dWindow::OnInit(const nlohmann::json& initArgs) {
      SetFullscreenScancode(GetConfig()->GetInt("Shortcuts.Fullscreen", Ship::KbScancode::LUS_KB_F11));
      SetMouseCaptureScancode(GetConfig()->GetInt("Shortcuts.MouseCapture", Ship::KbScancode::LUS_KB_F2));
  
@@ -353,7 +373,7 @@ index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..7e3ede314c70944fbbed0f3f3c4da01a
      InitWindowManager();
      mGfxDebugger = std::make_shared<GfxDebugger>();
      mInterpreter->SetGfxDebugger(mGfxDebugger);
-@@ -205,7 +226,15 @@ void Fast3dWindow::InitWindowManager() {
+@@ -205,7 +232,15 @@ void Fast3dWindow::InitWindowManager() {
                                          GetContext()->GetChildren().GetFirst<Ship::ResourceManager>());
              break;
  #endif
@@ -370,7 +390,7 @@ index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..7e3ede314c70944fbbed0f3f3c4da01a
          case WindowBackend::FAST3D_SDL_OPENGL:
              mWindowManagerApi =
                  new GfxWindowBackendSDL2(GetConfig(), GetContext()->GetChildren().GetFirst<Ship::FileDrop>(),
-@@ -515,6 +544,8 @@ std::string Fast3dWindow::GetWindowBackendName() {
+@@ -515,6 +550,8 @@ std::string Fast3dWindow::GetWindowBackendName() {
  #ifdef __APPLE__
          case WindowBackend::FAST3D_SDL_METAL:
              return "Metal";
@@ -380,7 +400,7 @@ index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..7e3ede314c70944fbbed0f3f3c4da01a
  #ifdef ENABLE_VULKAN
          case WindowBackend::FAST3D_SDL_VULKAN:
 diff --git a/src/fast/backends/gfx_deko3d.cpp b/src/fast/backends/gfx_deko3d.cpp
-index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0493a6482 100644
+index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfbcf8fc2dc 100644
 --- a/src/fast/backends/gfx_deko3d.cpp
 +++ b/src/fast/backends/gfx_deko3d.cpp
 @@ -7,7 +7,7 @@
@@ -631,7 +651,11 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
      Job mJob = Job::Idle;
      uam::Stage mJobStage = uam::Stage::Vertex;
      const std::string* mJobSource = nullptr;
-@@ -386,8 +541,6 @@ struct ShaderProgramDk {
+@@ -383,11 +538,10 @@ struct ShaderProgramDk {
+     bool usedTextures[SHADER_MAX_TEXTURES] = {};
+     DkShader vs{}, fs{};
+     bool valid = false;
++    bool stale = false;
      DkVtxAttribState attribs[16] = {};
      uint32_t numAttribs = 0;
      uint32_t stride = 0;
@@ -640,7 +664,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
  };
  
  // A texture slot (index = texture id = image descriptor slot) goes through:
-@@ -402,6 +555,8 @@ struct TextureDk {
+@@ -402,6 +556,8 @@ struct TextureDk {
      ImageAlloc mem;
      uint32_t width = 0, height = 0;
      uint8_t sampler = 0;
@@ -649,7 +673,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
      int filtering = FILTER_NONE;
      bool isFramebuffer = false;
      uint64_t lastUseSerial = 0; // barrier epoch in which a draw last sampled it
-@@ -420,15 +575,26 @@ struct FramebufferDk {
+@@ -420,15 +576,26 @@ struct FramebufferDk {
      uint32_t texId = 0; // texture slot that samples this framebuffer's colour
  };
  
@@ -684,7 +708,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
  
  struct DeferredFree {
      ImageAlloc mem;
-@@ -438,6 +604,7 @@ struct DeferredFree {
+@@ -438,6 +605,7 @@ struct DeferredFree {
  struct FrameSlot {
      DkMemBlock cmdMem = nullptr;
      std::vector<DkMemBlock> extraCmdMem;
@@ -692,7 +716,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
      uint32_t extraCmdUsed = 0;
      MemRing upload;
      DkFence fence{};
-@@ -508,6 +675,8 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -508,6 +676,8 @@ struct GfxRenderingAPIDeko3d::Impl {
      struct PendingUpload {
          uint32_t texId;
          uint32_t width, height;
@@ -701,7 +725,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          std::vector<uint8_t> rgba;
      };
      std::vector<PendingUpload> pendingUploads;
-@@ -520,6 +689,13 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -520,6 +690,13 @@ struct GfxRenderingAPIDeko3d::Impl {
      MemRing readback;
      DkMemBlock immCmdMem = nullptr; // command memory for read-backs outside a frame
  
@@ -715,7 +739,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
      ShaderCompiler compiler;
  
      // swapchain / framebuffer 0
-@@ -542,21 +718,20 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -542,21 +719,20 @@ struct GfxRenderingAPIDeko3d::Impl {
      ShaderProgramDk* curProg = nullptr;
      ShaderProgramDk* boundProg = nullptr;
  
@@ -749,7 +773,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
      int vpX = 0, vpY = 0, vpW = 0, vpH = 0;
      int scX = 0, scY = 0, scW = 0, scH = 0;
      bool viewportDirty = true, scissorDirty = true;
-@@ -569,9 +744,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -569,9 +745,7 @@ struct GfxRenderingAPIDeko3d::Impl {
      uint64_t barrierEpoch = 1;
  
      FilteringMode filterMode = FILTER_THREE_POINT;
@@ -759,7 +783,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
  
      // ImGui
      ImGuiState imguiState = ImGuiState::Uninitialized;
-@@ -628,12 +801,23 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -628,12 +802,23 @@ struct GfxRenderingAPIDeko3d::Impl {
          auto* smp = reinterpret_cast<DkSamplerDescriptor*>(descMem.cpu + imgDescBytes);
          static const DkWrapMode wraps[4] = { DkWrapMode_Repeat, DkWrapMode_MirroredRepeat, DkWrapMode_ClampToEdge,
                                               DkWrapMode_MirrorClampToEdge };
@@ -787,7 +811,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
              s.wrapMode[0] = wraps[(i >> 2) & 3];
              s.wrapMode[1] = wraps[i & 3];
              s.wrapMode[2] = DkWrapMode_ClampToEdge;
-@@ -671,26 +855,70 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -671,26 +856,70 @@ struct GfxRenderingAPIDeko3d::Impl {
          SPDLOG_INFO("deko3d: renderer initialized");
      }
  
@@ -864,7 +888,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
                                                      where);
          }
      }
-@@ -770,21 +998,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -770,21 +999,6 @@ struct GfxRenderingAPIDeko3d::Impl {
          dkCmdBufBindImageDescriptorSet(cmdbuf, imageDescAddr, kMaxImageDescriptors);
          dkCmdBufBindSamplerDescriptorSet(cmdbuf, samplerDescAddr, kNumSamplers);
  
@@ -886,7 +910,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          DkRasterizerState rs;
          dkRasterizerStateDefaults(&rs);
          rs.depthClampEnable = 1;
-@@ -806,9 +1019,10 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -806,9 +1020,10 @@ struct GfxRenderingAPIDeko3d::Impl {
  
      void MarkAllDirty() {
          shadersDirty = texturesDirty = viewportDirty = scissorDirty = true;
@@ -899,7 +923,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          memset(boundHandles, 0xFF, sizeof(boundHandles));
      }
  
-@@ -820,18 +1034,10 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -820,18 +1035,10 @@ struct GfxRenderingAPIDeko3d::Impl {
              cur->submitted = false;
          }
          ProcessDeferred(*cur);
@@ -919,7 +943,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          if (wantVsync != vsync && swapchain) {
              vsync = wantVsync;
              dkSwapchainSetSwapInterval(swapchain, vsync ? 1 : 0);
-@@ -845,10 +1051,10 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -845,10 +1052,10 @@ struct GfxRenderingAPIDeko3d::Impl {
          fbs[0].hasColor = true;
  
          frameCount++;
@@ -932,7 +956,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          BeginCommands();
  
          if (!pendingUploads.empty()) {
-@@ -862,7 +1068,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -862,7 +1069,7 @@ struct GfxRenderingAPIDeko3d::Impl {
                  }
                  curTile = 0;
                  curTexIds[0] = u.texId;
@@ -941,7 +965,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
              }
              curTile = savedTile;
              curTexIds[0] = savedTex;
-@@ -873,25 +1079,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -873,25 +1080,6 @@ struct GfxRenderingAPIDeko3d::Impl {
          if (!Recording()) {
              return;
          }
@@ -967,7 +991,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          CheckQueue("submit");
          DKTRACE("submit + present");
          DkCmdList list = dkCmdBufFinishList(cmdbuf);
-@@ -899,11 +1086,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -899,11 +1087,6 @@ struct GfxRenderingAPIDeko3d::Impl {
          dkQueuePresentImage(queue, swapchain, swapSlot);
          dkQueueSignalFence(queue, &cur->fence, true);
          dkQueueFlush(queue);
@@ -979,7 +1003,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          cur->submitted = true;
          phase = FramePhase::Idle;
          DKTRACE("frame %u done", frameIndex);
-@@ -913,37 +1095,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -913,37 +1096,6 @@ struct GfxRenderingAPIDeko3d::Impl {
          frameIndex++;
      }
  
@@ -1017,7 +1041,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
      // Submits what was recorded, waits for the GPU and starts a new command list on the same
      // slot (used for read-backs and when a ring runs out of space).
      void FlushAndWait() {
-@@ -969,6 +1120,11 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -969,6 +1121,11 @@ struct GfxRenderingAPIDeko3d::Impl {
              return;
          }
          FrameSlot* s = cur ? cur : &slots[frameIndex % kFramesInFlight];
@@ -1029,7 +1053,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          cur = s;
          dkCmdBufClear(cmdbuf);
          s->extraCmdUsed = 0;
-@@ -1093,54 +1249,70 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1093,54 +1250,70 @@ struct GfxRenderingAPIDeko3d::Impl {
          }
      }
  
@@ -1127,7 +1151,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          texturesDirty = true;
      }
  
-@@ -1157,17 +1329,32 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1157,17 +1330,32 @@ struct GfxRenderingAPIDeko3d::Impl {
          }
      }
  
@@ -1164,7 +1188,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
      }
  
      // ------------------------------------------------------------------ framebuffers
-@@ -1196,7 +1383,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1196,7 +1384,6 @@ struct GfxRenderingAPIDeko3d::Impl {
      }
  
      void UpdateFramebufferParameters(int id, uint32_t w, uint32_t h, bool invertY, bool hasDepth) {
@@ -1172,7 +1196,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          w = std::max(w, 1u);
          h = std::max(h, 1u);
          if (id == 0) {
-@@ -1270,16 +1456,13 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1270,16 +1457,13 @@ struct GfxRenderingAPIDeko3d::Impl {
          }
          dkCmdBufBindRenderTarget(cmdbuf, &colorView, depth ? &depthView : nullptr);
          viewportDirty = scissorDirty = true;
@@ -1193,7 +1217,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          }
          if (id != curFb) {
              // Render-target writes must land before anything samples or copies them
-@@ -1287,8 +1470,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1287,8 +1471,6 @@ struct GfxRenderingAPIDeko3d::Impl {
              EmitPendingBarrier();
          }
          curFb = id;
@@ -1202,7 +1226,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          if (Recording()) {
              BindFramebufferTargets(id);
          }
-@@ -1305,7 +1486,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1305,7 +1487,6 @@ struct GfxRenderingAPIDeko3d::Impl {
      }
  
      void ClearFramebuffer(bool color, bool depth) {
@@ -1210,7 +1234,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          if (!Recording()) {
              return;
          }
-@@ -1322,7 +1502,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1322,7 +1503,6 @@ struct GfxRenderingAPIDeko3d::Impl {
      }
  
      void ClearDepthRegion(int x, int y, int w, int h) {
@@ -1218,7 +1242,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          const FramebufferDk& fb = fbs[curFb];
          if (!Recording() || !fb.hasDepthImage) {
              return;
-@@ -1347,7 +1526,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1347,7 +1527,6 @@ struct GfxRenderingAPIDeko3d::Impl {
  
      void CopyFramebuffer(int dstId, int srcId, int srcX0, int srcY0, int srcX1, int srcY1, int dstX0, int dstY0,
                           int dstX1, int dstY1) {
@@ -1226,7 +1250,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          if (!Recording() || dstId >= (int)fbs.size() || srcId >= (int)fbs.size()) {
              return;
          }
-@@ -1403,7 +1581,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1403,7 +1582,6 @@ struct GfxRenderingAPIDeko3d::Impl {
      }
  
      void ReadFramebufferToCPU(int id, uint32_t w, uint32_t h, uint16_t* out) {
@@ -1234,7 +1258,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          if (id >= (int)fbs.size() || !fbs[id].hasColor) {
              return;
          }
-@@ -1435,7 +1612,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1435,7 +1613,6 @@ struct GfxRenderingAPIDeko3d::Impl {
  
      std::unordered_map<std::pair<float, float>, uint16_t, hash_pair_ff>
      GetPixelDepth(int id, const std::set<std::pair<float, float>>& coords) {
@@ -1242,7 +1266,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          std::unordered_map<std::pair<float, float>, uint16_t, hash_pair_ff> res;
          if (id >= (int)fbs.size() || coords.empty()) {
              return res;
-@@ -1484,13 +1660,31 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1484,13 +1661,31 @@ struct GfxRenderingAPIDeko3d::Impl {
  
      // ------------------------------------------------------------------ shaders
  
@@ -1271,11 +1295,11 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          init->Format = RESOURCE_FORMAT_BINARY;
          auto res = std::static_pointer_cast<Ship::Shader>(
 -            Ship::Context::GetRawInstance()->GetResourceManager()->LoadResource(path, true, init));
-+            resourceManager->LoadResource(path, false, init));
++            shaderResources->LoadResource(path, false, init));
          if (res == nullptr) {
              return std::nullopt;
          }
-@@ -1498,36 +1692,29 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1498,36 +1693,29 @@ struct GfxRenderingAPIDeko3d::Impl {
      }
  
      std::string LoadTemplate(const CCFeatures& cc) {
@@ -1326,7 +1350,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
              { "o_fog", cc.opt_fog },
              { "o_texture_edge", cc.opt_texture_edge },
              { "o_noise", cc.opt_noise },
-@@ -1536,19 +1723,29 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1536,19 +1724,29 @@ struct GfxRenderingAPIDeko3d::Impl {
              { "o_invisible", cc.opt_invisible },
              { "o_grayscale", cc.opt_grayscale },
              { "o_prim_depth", cc.opt_prim_depth },
@@ -1358,7 +1382,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
              { "SHADER_0", SHADER_0 },
              { "SHADER_INPUT_1", SHADER_INPUT_1 },
              { "SHADER_INPUT_2", SHADER_INPUT_2 },
-@@ -1564,12 +1761,20 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1564,12 +1762,20 @@ struct GfxRenderingAPIDeko3d::Impl {
              { "SHADER_1", SHADER_1 },
              { "SHADER_COMBINED", SHADER_COMBINED },
              { "SHADER_NOISE", SHADER_NOISE },
@@ -1384,7 +1408,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          processor.load(LoadTemplate(cc));
          processor.bind_include_loader(IncludeLoader);
          return processor.process();
-@@ -1600,17 +1805,11 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1600,18 +1806,13 @@ struct GfxRenderingAPIDeko3d::Impl {
      }
  
      ShaderProgramDk* CreateProgram(uint64_t id0, uint64_t id1) {
@@ -1400,9 +1424,11 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
 -        }
 -
          ShaderProgramDk& prg = programs[std::make_pair(id0, id1)];
++        prg.stale = false;
          prg.id0 = id0;
          prg.id1 = id1;
-@@ -1622,58 +1821,38 @@ struct GfxRenderingAPIDeko3d::Impl {
+         prg.numInputs = cc.numInputs;
+@@ -1622,58 +1823,38 @@ struct GfxRenderingAPIDeko3d::Impl {
          prg.usedTextures[4] = cc.used_blend[0];
          prg.usedTextures[5] = cc.used_blend[1];
  
@@ -1487,7 +1513,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
  
          const auto vsBin = compiler.Get(uam::Stage::Vertex, vsSrc);
          const auto fsBin = compiler.Get(uam::Stage::Fragment, fsSrc);
-@@ -1706,20 +1885,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1706,20 +1887,6 @@ struct GfxRenderingAPIDeko3d::Impl {
              texturesDirty = true;
          }
  
@@ -1508,7 +1534,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          DkResHandle handles[SHADER_MAX_TEXTURES];
          for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
              uint32_t id = curTexIds[i];
-@@ -1728,29 +1893,19 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1728,29 +1895,19 @@ struct GfxRenderingAPIDeko3d::Impl {
              }
              const TextureDk& t = textures[id];
              handles[i] = dkMakeTextureHandle(id, t.sampler);
@@ -1542,7 +1568,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          const FramebufferDk& fb = fbs[curFb];
          if (viewportDirty) {
              int x = vpX, y = vpY;
-@@ -1767,7 +1922,8 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1767,7 +1924,8 @@ struct GfxRenderingAPIDeko3d::Impl {
              scissorDirty = false;
          }
  
@@ -1552,7 +1578,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          if (depthState != boundDepthState) {
              DkDepthStencilState ds;
              dkDepthStencilStateDefaults(&ds);
-@@ -1775,7 +1931,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1775,7 +1933,7 @@ struct GfxRenderingAPIDeko3d::Impl {
                  ds.depthTestEnable = 1;
                  ds.depthWriteEnable = depthMask ? 1 : 0;
                  ds.depthCompareOp =
@@ -1561,7 +1587,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
              } else {
                  ds.depthTestEnable = 0;
                  ds.depthWriteEnable = 0;
-@@ -1783,14 +1939,17 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1783,14 +1941,17 @@ struct GfxRenderingAPIDeko3d::Impl {
              dkCmdBufBindDepthStencilState(cmdbuf, &ds);
              boundDepthState = depthState;
          }
@@ -1583,7 +1609,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
                      case 1:
                          ssdb = -1.0f * (float)fb.height / 120.0f;
                          break;
-@@ -1805,7 +1964,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1805,7 +1966,7 @@ struct GfxRenderingAPIDeko3d::Impl {
                  dkCmdBufSetDepthBias(cmdbuf, -2.0f * 2.0f, 0.0f, ssdb);
              }
              dkCmdBufBindRasterizerState(cmdbuf, &rs);
@@ -1592,7 +1618,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          }
          if ((int8_t)useAlpha != boundBlend) {
              DkColorState cs;
-@@ -1816,47 +1975,61 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1816,47 +1977,61 @@ struct GfxRenderingAPIDeko3d::Impl {
          }
      }
  
@@ -1685,7 +1711,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          dkCmdBufBindVtxBuffer(cmdbuf, 0, gpu, bytes);
          dkCmdBufDraw(cmdbuf, DkPrimitive_Triangles, (uint32_t)numTris * 3, 1, 0, 0);
      }
-@@ -1898,7 +2071,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1898,7 +2073,6 @@ struct GfxRenderingAPIDeko3d::Impl {
      }
  
      void ImGuiRender(ImDrawData* dd) {
@@ -1693,7 +1719,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
          if (!Recording()) {
              return;
          }
-@@ -1969,7 +2141,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1969,7 +2143,6 @@ struct GfxRenderingAPIDeko3d::Impl {
          float st[4] = { 2.0f / (R - L), -2.0f / (B - T), -(R + L) / (R - L), (B + T) / (B - T) };
          memcpy(ucpu, st, sizeof(st));
          dkCmdBufBindUniformBuffer(cmdbuf, DkStage_Vertex, 0, ugpu, DK_UNIFORM_BUF_ALIGNMENT);
@@ -1701,7 +1727,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
  
          DkShader const* shaders[2] = { &imguiProg.vs, &imguiProg.fs };
          dkCmdBufBindShaders(cmdbuf, DkStageFlag_Vertex | DkStageFlag_Fragment, shaders, 2);
-@@ -2047,10 +2218,20 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -2047,10 +2220,20 @@ struct GfxRenderingAPIDeko3d::Impl {
  // 6. Entry points
  // ---------------------------------------------------------------------------------------------
  
@@ -1711,20 +1737,20 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
 +GfxRenderingAPIDeko3d::GfxRenderingAPIDeko3d(std::shared_ptr<Ship::ConsoleVariable> consoleVariable,
 +                                             std::shared_ptr<Ship::ResourceManager> resources)
 +    : mImpl(std::make_unique<Impl>(std::move(consoleVariable), std::move(resources))) {
++}
++
++GfxRenderingAPIDeko3d::~GfxRenderingAPIDeko3d() {
++    Shutdown();
  }
  
 -GfxRenderingAPIDeko3d::~GfxRenderingAPIDeko3d() = default;
-+GfxRenderingAPIDeko3d::~GfxRenderingAPIDeko3d() {
-+    Shutdown();
-+}
-+
 +void GfxRenderingAPIDeko3d::Shutdown() {
 +    mImpl->Shutdown();
 +}
  
  const char* GfxRenderingAPIDeko3d::GetName() {
      return "deko3d";
-@@ -2068,7 +2249,6 @@ void GfxRenderingAPIDeko3d::UnloadShader(ShaderProgram* oldPrg) {
+@@ -2068,24 +2251,27 @@ void GfxRenderingAPIDeko3d::UnloadShader(ShaderProgram* oldPrg) {
  }
  
  void GfxRenderingAPIDeko3d::LoadShader(ShaderProgram* newPrg) {
@@ -1732,7 +1758,31 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
      mImpl->curProg = reinterpret_cast<ShaderProgramDk*>(newPrg);
  }
  
-@@ -2096,7 +2276,6 @@ void GfxRenderingAPIDeko3d::ShaderGetInfo(ShaderProgram* prg, uint8_t* numInputs
+ void GfxRenderingAPIDeko3d::ClearShaderCache() {
+-    // Programs stay valid (their code is in the code heap); the interpreter re-requests shaders
+-    // after this, e.g. when the filtering mode changes, and gets the same objects back.
++    // Already-recorded draws retain their code in the GPU heap. Subsequent
++    // lookups regenerate programs against the current template and settings.
++    for (auto& entry : mImpl->programs) {
++        entry.second.stale = true;
++    }
+ }
+ 
+ ShaderProgram* GfxRenderingAPIDeko3d::CreateAndLoadNewShader(uint64_t shaderId0, uint64_t shaderId1) {
+     auto* prg = mImpl->CreateProgram(shaderId0, shaderId1);
+     mImpl->curProg = prg;
++    mImpl->shadersDirty = true;
+     return reinterpret_cast<ShaderProgram*>(prg);
+ }
+ 
+ ShaderProgram* GfxRenderingAPIDeko3d::LookupShader(uint64_t shaderId0, uint64_t shaderId1) {
+     auto it = mImpl->programs.find(std::make_pair(shaderId0, shaderId1));
+-    return it == mImpl->programs.end() ? nullptr : reinterpret_cast<ShaderProgram*>(&it->second);
++    return it == mImpl->programs.end() || it->second.stale ? nullptr : reinterpret_cast<ShaderProgram*>(&it->second);
+ }
+ 
+ void GfxRenderingAPIDeko3d::ShaderGetInfo(ShaderProgram* prg, uint8_t* numInputs, bool usedTextures[2]) {
+@@ -2096,7 +2282,6 @@ void GfxRenderingAPIDeko3d::ShaderGetInfo(ShaderProgram* prg, uint8_t* numInputs
  }
  
  uint32_t GfxRenderingAPIDeko3d::NewTexture() {
@@ -1740,7 +1790,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
      return mImpl->AllocTexId();
  }
  
-@@ -2109,6 +2288,11 @@ void GfxRenderingAPIDeko3d::UploadTexture(const uint8_t* rgba32Buf, uint32_t wid
+@@ -2109,6 +2294,11 @@ void GfxRenderingAPIDeko3d::UploadTexture(const uint8_t* rgba32Buf, uint32_t wid
      mImpl->UploadTexture(rgba32Buf, width, height);
  }
  
@@ -1752,7 +1802,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
  void GfxRenderingAPIDeko3d::SetSamplerParameters(int sampler, bool linear_filter, uint32_t cms, uint32_t cmt) {
      mImpl->SetSamplerParameters(sampler, linear_filter, cms, cmt);
  }
-@@ -2122,6 +2306,10 @@ void GfxRenderingAPIDeko3d::SetZmodeDecal(bool decal) {
+@@ -2122,6 +2312,10 @@ void GfxRenderingAPIDeko3d::SetZmodeDecal(bool decal) {
      mImpl->decal = decal;
  }
  
@@ -1763,7 +1813,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
  void GfxRenderingAPIDeko3d::SetViewport(int x, int y, int width, int height) {
      auto& i = *mImpl;
      if (i.vpX != x || i.vpY != y || i.vpW != width || i.vpH != height) {
-@@ -2149,7 +2337,22 @@ void GfxRenderingAPIDeko3d::SetUseAlpha(bool useAlpha) {
+@@ -2149,7 +2343,22 @@ void GfxRenderingAPIDeko3d::SetUseAlpha(bool useAlpha) {
  }
  
  void GfxRenderingAPIDeko3d::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) {
@@ -1787,7 +1837,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
  }
  
  void GfxRenderingAPIDeko3d::Init() {
-@@ -2160,12 +2363,10 @@ void GfxRenderingAPIDeko3d::OnResize() {
+@@ -2160,12 +2369,10 @@ void GfxRenderingAPIDeko3d::OnResize() {
  }
  
  void GfxRenderingAPIDeko3d::StartFrame() {
@@ -1800,7 +1850,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
      mImpl->EndFrame();
  }
  
-@@ -2219,8 +2420,8 @@ void* GfxRenderingAPIDeko3d::GetFramebufferTextureId(int fbId) {
+@@ -2219,8 +2426,8 @@ void* GfxRenderingAPIDeko3d::GetFramebufferTextureId(int fbId) {
      return (void*)(uintptr_t)mImpl->fbs[fbId].texId;
  }
  
@@ -1811,7 +1861,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
  }
  
  void GfxRenderingAPIDeko3d::DeleteTexture(uint32_t texId) {
-@@ -2247,16 +2448,12 @@ FilteringMode GfxRenderingAPIDeko3d::GetTextureFilter() {
+@@ -2247,16 +2454,12 @@ FilteringMode GfxRenderingAPIDeko3d::GetTextureFilter() {
      return mImpl->filterMode;
  }
  
@@ -1830,10 +1880,32 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..b1a7deb867c974d0753ebe8cb6872af0
  
  void GfxRenderingAPIDeko3d::ImGuiInit() {
 diff --git a/src/fast/backends/gfx_sdl2.cpp b/src/fast/backends/gfx_sdl2.cpp
-index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb192c0bbd 100644
+index e6812f1882397a668d69816d4cd559adb571337d..35b35036f1e25fd17b455a09a8a5adceca10f686 100644
 --- a/src/fast/backends/gfx_sdl2.cpp
 +++ b/src/fast/backends/gfx_sdl2.cpp
-@@ -157,7 +157,7 @@ void GfxWindowBackendSDL2::SetFullscreenImpl(bool on, bool call_callback) {
+@@ -36,6 +36,10 @@
+ #include <switch.h>
+ #include <glad/glad.h>
+ #include "ship/port/switch/SwitchImpl.h"
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++// The pinned Switch SDL archive exports this input-window geometry helper.
++extern "C" int SDL_SendWindowEvent(SDL_Window* window, Uint8 event, int data1, int data2);
++#endif
+ #else
+ #include <SDL2/SDL.h>
+ #ifdef ENABLE_VULKAN
+@@ -80,6 +84,10 @@ GfxWindowBackendSDL2::~GfxWindowBackendSDL2() {
+ }
+ 
+ void GfxWindowBackendSDL2::SetFullscreenImpl(bool on, bool call_callback) {
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++    mFullScreen = true;
++    return;
++#endif
+     if (mFullScreen == on) {
+         return;
+     }
+@@ -157,7 +165,7 @@ void GfxWindowBackendSDL2::SetFullscreenImpl(bool on, bool call_callback) {
  void GfxWindowBackendSDL2::GetActiveWindowRefreshRate(uint32_t* refresh_rate) {
      int display_in_use = SDL_GetWindowDisplayIndex(mWnd);
  
@@ -1842,7 +1914,7 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
      SDL_GetCurrentDisplayMode(display_in_use, &mode);
      *refresh_rate = mode.refresh_rate != 0 ? mode.refresh_rate : 60;
  }
-@@ -229,6 +229,7 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+@@ -229,6 +237,7 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
      bool use_opengl = !use_vulkan;
  #endif
  
@@ -1850,7 +1922,7 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
      if (use_opengl) {
          SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
          SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-@@ -252,6 +253,8 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+@@ -252,6 +261,8 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
      SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
  #endif
  
@@ -1859,7 +1931,18 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
  #ifdef _WIN32
      // Use high-resolution mTimer by default on Windows 10 (so that NtSetTimerResolution (...) hacks are not needed)
      mTimer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-@@ -284,6 +287,7 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+@@ -278,12 +289,17 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+     Ship::Switch::GetDisplaySize(&mWindowWidth, &mWindowHeight);
+ #endif
+ 
+-#if defined(__IOS__) || defined(__ANDROID__)
++#if defined(GHOSTSHIP_SWITCH_DEKO3D)
++    // SWITCH_PumpEvents only reconfigures EGL on dock events for resizable windows.
++    // The native swapchain observes the applet mode and owns these changes.
++    Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_BORDERLESS;
++#elif defined(__IOS__) || defined(__ANDROID__)
+     Uint32 flags = SDL_WINDOW_BORDERLESS | SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
+ #else
      Uint32 flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
  #endif
  
@@ -1867,7 +1950,7 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
      if (use_opengl) {
          flags = flags | SDL_WINDOW_OPENGL;
      } else if (use_vulkan) {
-@@ -292,6 +296,8 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+@@ -292,6 +308,8 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
          flags = flags | SDL_WINDOW_METAL;
      }
  
@@ -1876,7 +1959,7 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
  #ifdef __EMSCRIPTEN__
      double canvasW = 0.0, canvasH = 0.0;
      emscripten_get_element_css_size("#canvas", &canvasW, &canvasH);
-@@ -301,6 +307,13 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+@@ -301,6 +319,13 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
      }
  #endif
      mWnd = SDL_CreateWindow(title, posX, posY, mWindowWidth, mWindowHeight, flags);
@@ -1890,7 +1973,7 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
  #ifdef __EMSCRIPTEN__
      em_ui_callback_func onCanvasResize = [](int, const EmscriptenUiEvent*, void* userData) -> EM_BOOL {
          auto backend = static_cast<GfxWindowBackendSDL2*>(userData);
-@@ -332,6 +345,9 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+@@ -332,6 +357,9 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
          posY = 100;
      }
  
@@ -1900,7 +1983,7 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
      if (use_opengl) {
  #ifdef __EMSCRIPTEN__
          // Browser: window geometry is CSS points; the canvas backing store is scaled by the device pixel ratio.
-@@ -388,6 +404,7 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+@@ -394,6 +422,7 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
  #endif
          window_impl.Metal = { mWnd, mRenderer };
      }
@@ -1908,7 +1991,7 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
  
      if (mFast3dGui) {
          mFast3dGui->Init(window_impl);
-@@ -477,7 +494,15 @@ void GfxWindowBackendSDL2::SetMouseCallbacks(bool (*onMouseButtonDown)(int btn),
+@@ -483,7 +512,15 @@ void GfxWindowBackendSDL2::SetMouseCallbacks(bool (*onMouseButtonDown)(int btn),
  }
  
  void GfxWindowBackendSDL2::GetDimensions(uint32_t* width, uint32_t* height, int32_t* posX, int32_t* posY) {
@@ -1925,7 +2008,7 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
      if (mRenderer != nullptr) {
          // Metal: drawable pixels, not window points.
          SDL_GetRendererOutputSize(mRenderer, static_cast<int*>((void*)width), static_cast<int*>((void*)height));
-@@ -495,6 +520,10 @@ void GfxWindowBackendSDL2::GetDimensions(uint32_t* width, uint32_t* height, int3
+@@ -501,6 +538,10 @@ void GfxWindowBackendSDL2::GetDimensions(uint32_t* width, uint32_t* height, int3
  }
  
  void GfxWindowBackendSDL2::SetDimensions(uint32_t width, uint32_t height, int32_t posX, int32_t posY) {
@@ -1936,7 +2019,25 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
      mWindowWidth = width;
      mWindowHeight = height;
      if (mWnd) {
-@@ -664,6 +693,13 @@ void GfxWindowBackendSDL2::HandleEvents() {
+@@ -638,6 +679,17 @@ void GfxWindowBackendSDL2::HandleSingleEvent(SDL_Event& event) {
+ void GfxWindowBackendSDL2::HandleEvents() {
+     SDL_Event event;
+     SDL_PumpEvents();
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++    int width, height;
++    Ship::Switch::GetDisplaySize(&width, &height);
++    if (width != mWindowWidth || height != mWindowHeight) {
++        mWindowWidth = width;
++        mWindowHeight = height;
++        // Update SDL's logical geometry for its normalized touch-to-mouse
++        // conversion while deko3d updates NWindow natively.
++        SDL_SendWindowEvent(mWnd, SDL_WINDOWEVENT_RESIZED, width, height);
++    }
++#endif
+     while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_FIRSTEVENT, SDL_CONTROLLERDEVICEADDED - 1) > 0) {
+         HandleSingleEvent(event);
+     }
+@@ -670,6 +722,13 @@ void GfxWindowBackendSDL2::HandleEvents() {
  }
  
  bool GfxWindowBackendSDL2::IsFrameReady() {
@@ -1950,7 +2051,7 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
      return true;
  }
  
-@@ -732,7 +768,15 @@ void GfxWindowBackendSDL2::SyncFramerateWithTime() const {
+@@ -738,7 +797,15 @@ void GfxWindowBackendSDL2::SyncFramerateWithTime() const {
  
  void GfxWindowBackendSDL2::SwapBuffersBegin() {
      bool nextVsyncEnabled = mConsoleVariable->GetInteger(CVAR_VSYNC_ENABLED, 1);
@@ -1967,7 +2068,7 @@ index 98f6e3116c4576c754e135fa45fb1ba9c63b602f..177a26cd9675928db688a8c8c4985edb
      if (mVsyncEnabled != nextVsyncEnabled) {
          mVsyncEnabled = nextVsyncEnabled;
          if (mCtx != nullptr) {
-@@ -745,6 +789,7 @@ void GfxWindowBackendSDL2::SwapBuffersBegin() {
+@@ -751,6 +818,7 @@ void GfxWindowBackendSDL2::SwapBuffersBegin() {
  
      SyncFramerateWithTime();
      SDL_GL_SwapWindow(mWnd);
