@@ -1,10 +1,14 @@
 diff --git a/cmake/dependencies/switch-deko3d.cmake b/cmake/dependencies/switch-deko3d.cmake
 new file mode 100644
-index 0000000000000000000000000000000000000000..a14335ec9289a169e1a94166a675a633b96e8541
+index 0000000000000000000000000000000000000000..bc2b2535bc44d0d78bbc35532389f1fcd725eef7
 --- /dev/null
 +++ b/cmake/dependencies/switch-deko3d.cmake
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,27 @@
 +include_guard(GLOBAL)
++
++# The shared ImGui archive still exposes its OpenGL paths. Attach glad to
++# the actual consumer so the static loader follows those references.
++target_link_libraries(ImGui PRIVATE glad)
 +
 +# SDL2 links against switch-mesa even when deko3d provides presentation.
 +# Rename uam's private Mesa symbols (including COMDAT signatures) to keep the
