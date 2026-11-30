@@ -308,7 +308,7 @@ index 98287c866085bf9ccaa0980da6f2d4151cd0cf26..f542f2490c264fcd0d74a87bb695243a
  #endif
  
 diff --git a/src/fast/backends/gfx_sdl2.cpp b/src/fast/backends/gfx_sdl2.cpp
-index 4b94b60b87f7afe3f92e05c75865932dbe1827e2..98f6e3116c4576c754e135fa45fb1ba9c63b602f 100644
+index 4b94b60b87f7afe3f92e05c75865932dbe1827e2..e6812f1882397a668d69816d4cd559adb571337d 100644
 --- a/src/fast/backends/gfx_sdl2.cpp
 +++ b/src/fast/backends/gfx_sdl2.cpp
 @@ -31,6 +31,11 @@
@@ -346,7 +346,7 @@ index 4b94b60b87f7afe3f92e05c75865932dbe1827e2..98f6e3116c4576c754e135fa45fb1ba9
  #if defined(__IOS__) || defined(__ANDROID__)
      Uint32 flags = SDL_WINDOW_BORDERLESS | SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
  #else
-@@ -322,19 +336,25 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+@@ -322,19 +336,31 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
  #ifdef __EMSCRIPTEN__
          // Browser: window geometry is CSS points; the canvas backing store is scaled by the device pixel ratio.
          SDL_GetWindowSize(mWnd, &mWindowWidth, &mWindowHeight);
@@ -363,18 +363,24 @@ index 4b94b60b87f7afe3f92e05c75865932dbe1827e2..98f6e3116c4576c754e135fa45fb1ba9
  
          mCtx = SDL_GL_CreateContext(mWnd);
  
++#ifdef __SWITCH__
++        if (!mCtx || SDL_GL_MakeCurrent(mWnd, mCtx) != 0) {
++            Ship::Switch::ShowErrorApplet("Ghostship could not initialize an OpenGL context: %s", SDL_GetError());
++            exit(EXIT_FAILURE);
++        }
++        if (!gladLoadGLLoader(SDL_GL_GetProcAddress)) {
++            Ship::Switch::ShowErrorApplet("Ghostship could not load the Switch OpenGL entry points.");
++            exit(EXIT_FAILURE);
++        }
++#else
          SDL_GL_MakeCurrent(mWnd, mCtx);
++#endif
          SDL_GL_SetSwapInterval(mVsyncEnabled ? 1 : 0);
 -
-+#ifdef __SWITCH__
-+        if (!gladLoadGLLoader(SDL_GL_GetProcAddress)) {
-+            printf("Failed to initialize glad\n");
-+        }
-+#endif
          window_impl.Opengl = { mWnd, mCtx };
      } else if (use_vulkan) {
  #ifdef ENABLE_VULKAN
-@@ -574,7 +594,9 @@ void GfxWindowBackendSDL2::HandleSingleEvent(SDL_Event& event) {
+@@ -574,7 +600,9 @@ void GfxWindowBackendSDL2::HandleSingleEvent(SDL_Event& event) {
          case SDL_WINDOWEVENT:
              switch (event.window.event) {
                  case SDL_WINDOWEVENT_SIZE_CHANGED:
@@ -385,7 +391,7 @@ index 4b94b60b87f7afe3f92e05c75865932dbe1827e2..98f6e3116c4576c754e135fa45fb1ba9
                      if (mRenderer != nullptr) {
                          // Metal: drawable pixels, not window points.
                          SDL_GetRendererOutputSize(mRenderer, &mWindowWidth, &mWindowHeight);
-@@ -753,7 +775,11 @@ bool GfxWindowBackendSDL2::CanDisableVsync() {
+@@ -753,7 +781,11 @@ bool GfxWindowBackendSDL2::CanDisableVsync() {
  }
  
  bool GfxWindowBackendSDL2::IsRunning() {
@@ -397,7 +403,7 @@ index 4b94b60b87f7afe3f92e05c75865932dbe1827e2..98f6e3116c4576c754e135fa45fb1ba9
  }
  
  void GfxWindowBackendSDL2::Destroy() {
-@@ -764,6 +790,9 @@ void GfxWindowBackendSDL2::Destroy() {
+@@ -764,6 +796,9 @@ void GfxWindowBackendSDL2::Destroy() {
      if (mCtx != nullptr) {
          SDL_GL_DeleteContext(mCtx);
      }
@@ -798,10 +804,10 @@ index 0000000000000000000000000000000000000000..95763559934f744508b03870d629ff26
 \ No newline at end of file
 diff --git a/src/ship/port/switch/SwitchImpl.cpp b/src/ship/port/switch/SwitchImpl.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..5aacc1bf6ed543434425501da436489cfc469a6a
+index 0000000000000000000000000000000000000000..75a2f161289d92d8552749b6d82039780d04bb63
 --- /dev/null
 +++ b/src/ship/port/switch/SwitchImpl.cpp
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,265 @@
 +#ifdef __SWITCH__
 +#include "SwitchImpl.h"
 +#include <switch.h>
@@ -864,6 +870,7 @@ index 0000000000000000000000000000000000000000..5aacc1bf6ed543434425501da436489c
 +            padConfigureInput(8, HidNpadStyleSet_NpadStandard);
 +            s32 total = 0; // unused
 +            hidsysGetUniquePadIds(uniquePadIds, 8, &total);
++            ApplyOverclock();
 +            break;
 +    }
 +}
@@ -1048,26 +1055,6 @@ index 0000000000000000000000000000000000000000..5aacc1bf6ed543434425501da436489c
 +    }
 +}
 +
-+const char* RandomTexts[] = {
-+    "Psst, don't forget to blame Melon",
-+    "Potsanity when?",
-+    "Why are you acting so random?",
-+    "Enough! My ship sails in the morning",
-+    "Do you want 2 or 7 of those?",
-+    "Lamp oil, rope, bombs you want it, it's yours my friend as long as you have enough rupees",
-+    "You can build it yourself",
-+    "Descargar para android",
-+    "Made with <3 by the Harbour Masters!",
-+    "They say that Kenix is not a developer",
-+    "Squadala we're off",
-+    "They say one once saw an equals not get set equals",
-+    "This is the port all true gamers dock at"
-+    "Enhancements? Times Savers? Cheats? You want them? They're yours my friend!",
-+    "They say you gotta have the BIIIIG salad",
-+    "They say Louis stopped working on the imports so he can focus on the exports",
-+    "They say ZAPD is good software",
-+};
-+
 +void DetectAppletMode() {
 +    AppletType at = appletGetAppletType();
 +    if (at == AppletType_Application || at == AppletType_SystemApplication)
@@ -1075,17 +1062,14 @@ index 0000000000000000000000000000000000000000..5aacc1bf6ed543434425501da436489c
 +
 +    Ship::Switch::ShowErrorApplet("You've launched the Ship while in Applet mode.\n"
 +                                  "Please relaunch while in full-memory mode.\n"
-+                                  "Hold R when opening any game to enter HBMenu.\n\n"
-+                                  "%s.",
-+                                  RandomTexts[rand() % 25]);
++                                  "Hold R when opening any game to enter HBMenu.");
 +    exit(1);
 +}
 +
 +void Ship::Switch::ThrowMissingOTR(std::string otrPath) {
 +    Ship::Switch::ShowErrorApplet("You've launched the Ship without an OTR/O2R file.\n"
-+                                        "Please relaunch making sure %s exists.\n\n"
-+                                        "%s.",
-+                                        otrPath.c_str(), RandomTexts[rand() % 25]);
++                                        "Please relaunch making sure %s exists.",
++                                        otrPath.c_str());
 +    exit(2);
 +}
 +#endif
@@ -1145,7 +1129,7 @@ index 0000000000000000000000000000000000000000..44ec3c8416e16ef4207e730eac17c439
 +                                               918000000,  816000000,  714000000 };
 \ No newline at end of file
 diff --git a/src/ship/window/gui/Gui.cpp b/src/ship/window/gui/Gui.cpp
-index 36dfdd5c1bb9e958b2fd372a44bec7c01fc27dbd..eb2ffb2a28db6a303fe0b922d8f6b93be193344f 100644
+index 36dfdd5c1bb9e958b2fd372a44bec7c01fc27dbd..e6b7a6dc506eb68886f0b3e2b40318a039a99154 100644
 --- a/src/ship/window/gui/Gui.cpp
 +++ b/src/ship/window/gui/Gui.cpp
 @@ -21,6 +21,10 @@
@@ -1171,7 +1155,7 @@ index 36dfdd5c1bb9e958b2fd372a44bec7c01fc27dbd..eb2ffb2a28db6a303fe0b922d8f6b93b
  #if defined(__ANDROID__)
      // Scale everything by 2 for Android
      ImGui::GetStyle().ScaleAllSizes(2.0f);
-@@ -155,7 +164,13 @@ void Gui::OnInit(const nlohmann::json& initArgs) {
+@@ -155,6 +164,9 @@ void Gui::OnInit(const nlohmann::json& initArgs) {
          static_cast<uint32_t>(RESOURCE_TYPE_GUI_TEXTURE), 0);
  
      ImGuiWMInit();
@@ -1179,12 +1163,8 @@ index 36dfdd5c1bb9e958b2fd372a44bec7c01fc27dbd..eb2ffb2a28db6a303fe0b922d8f6b93b
 +    ImGui::GetStyle().ScaleAllSizes(2);
 +#endif
      ImGuiBackendInit();
-+#ifdef __SWITCH__
-+    Ship::Switch::ApplyOverclock();
-+#endif
  }
  
- void Gui::ImGuiWMInit() {
 diff --git a/src/ship/window/gui/StatsWindow.cpp b/src/ship/window/gui/StatsWindow.cpp
 index 32150cf67a3a457ab599c818b351ca1b8077a769..4154756fdfaea6be1f15b92be8bd00535af78ab6 100644
 --- a/src/ship/window/gui/StatsWindow.cpp

@@ -1701,8 +1701,13 @@ void GameEngine::Destroy() {
     if (auto config = ShipCompat::GetConfig()) {
         config->Save();
     }
-    gsFast3dWindow = nullptr;
     AudioExit();
+#ifdef GHOSTSHIP_SWITCH_DEKO3D
+    if (gsFast3dWindow) {
+        gsFast3dWindow->ShutdownNativeRenderer();
+    }
+#endif
+    gsFast3dWindow = nullptr;
 #ifdef __SWITCH__
     Ship::Switch::Exit();
 #endif
