@@ -25,18 +25,25 @@ if [ "$renderer" = deko3d ]; then
 fi
 
 tools/switch/prepare-libultraship.sh "$PWD/$lus_dir" "$renderer"
-podman run --rm -v "$PWD:/src" -w /src \
+mkdir -p "$binary_dir"
+podman run --rm -v "$PWD:/src" -v "$PWD/$binary_dir:/build" \
+    -v "$PWD/$lus_dir:/lus" -w /src \
     -e SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)" \
     localhost/ghostship-switch-sdk:cmake-3.28.3 bash -euc '
         git config --global --add safe.directory /src
-        cmake -S . -B "$1" -GNinja \
+        cmake -S /src -B /build -GNinja \
             -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
             -DCMAKE_BUILD_TYPE=Release \
-            -DGHOSTSHIP_SWITCH_LIBULTRASHIP_SOURCE_DIR="/src/$2" \
-            -DGHOSTSHIP_SWITCH_DEKO3D="$3"
-        cmake --build "$1" --parallel 6
-    ' bash "$binary_dir" "$lus_dir" "$deko3d"
+            -DGHOSTSHIP_SWITCH_LIBULTRASHIP_SOURCE_DIR=/lus \
+            -DGHOSTSHIP_SWITCH_DEKO3D="$1"
+        cmake --build /build --parallel 6
+    ' bash "$deko3d"
 ```
+
+When comparing NRO hashes, start with a fresh build directory, check out the
+recorded source commit on the recorded branch, and use the same three container
+mount paths. The executable embeds the Git branch, commit, and build timestamp.
+`SOURCE_DATE_EPOCH` sets the build timestamp from the checked-out commit.
 
 The target produces `Ghostship.nro` and an ELF with symbols in the build
 directory. The Switch release retains the C compiler's `-fno-strict-aliasing`
