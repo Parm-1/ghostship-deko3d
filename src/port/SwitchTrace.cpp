@@ -27,7 +27,7 @@ constexpr char OutputFile[] = "switch-trace.csv";
 
 enum class Phase { None, Midpoint, Key };
 
-struct Event {
+struct TraceRow {
     const char* name;
     uint64_t ns;
     uint32_t frame;
@@ -43,8 +43,8 @@ struct Dimensions {
     bool operator==(const Dimensions&) const = default;
 };
 
-std::vector<Event> events;
-std::vector<Event> clockEvents;
+std::vector<TraceRow> events;
+std::vector<TraceRow> clockEvents;
 size_t droppedEvents = 0;
 size_t droppedClockEvents = 0;
 uint64_t startTick = 0;
@@ -143,7 +143,7 @@ void RecordDimensions(const char* name, Dimensions& previous, uint32_t width, ui
     }
 }
 
-bool WriteEvent(FILE* file, const Event& event) {
+bool WriteEvent(FILE* file, const TraceRow& event) {
     return std::fprintf(file, "%s,%" PRIu64 ",%" PRIu32 ",%" PRIu32 ",%s,%" PRIu64 ",%" PRIu64 ",%" PRIu64 "\n",
                         event.name, event.ns, event.frame, event.tick, PhaseName(event.phase), event.args[0],
                         event.args[1], event.args[2]) >= 0;
@@ -303,10 +303,10 @@ void SwitchTraceStop() {
         return;
     }
 
-    std::stable_sort(events.begin(), events.end(), [](const Event& a, const Event& b) { return a.ns < b.ns; });
+    std::stable_sort(events.begin(), events.end(), [](const TraceRow& a, const TraceRow& b) { return a.ns < b.ns; });
     bool ok = std::fputs("event,ns,frame,tick,phase,arg0,arg1,arg2\n", file) >= 0;
     auto clock = clockEvents.begin();
-    for (const Event& event : events) {
+    for (const TraceRow& event : events) {
         while (ok && clock != clockEvents.end() && clock->ns < event.ns) {
             ok = WriteEvent(file, *clock++);
         }
