@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -lt 1 || $# -gt 2 || -z $1 ]]; then
+    echo "Usage: $0 <new libultraship directory> [opengl|deko3d]" >&2
+    exit 2
+fi
+
+mode=${2:-deko3d}
+if [[ $mode != opengl && $mode != deko3d ]]; then
+    echo "Unknown Switch backend: $mode" >&2
+    exit 2
+fi
+
+baseline=37daaa66e55c9f66a95727b6717f8c5af952c5fa
+donor=90af8e5d52e0999048d5a24256c2d242e5a3a4bc
+recipe_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+patch=$recipe_dir/libultraship-deko3d.patch
+destination=$(realpath -m -- "$1")
+
+if [[ -e $destination || -L $destination ]]; then
+    echo "Already exists: $destination" >&2
+    exit 2
+fi
+
+mkdir -p -- "$(dirname -- "$destination")"
+staging=$(mktemp -d -- "$destination.prepare.XXXXXXXX")
+trap 'rm -rf -- "$staging"' EXIT
+
+git init --quiet "$staging"
+git -C "$staging" config core.autocrlf false
+git -C "$staging" fetch --quiet --depth=1 https://github.com/Kenix3/libultraship.git "$baseline"
+git -C "$staging" checkout --quiet --detach "$baseline"
+git -C "$staging" apply --index "$recipe_dir/libultraship-switch-platform.patch"
+if [[ $mode == deko3d ]]; then
+    git -C "$staging" fetch --quiet --depth=1 https://github.com/MintCarasique/libultraship-nx.git "$donor"
+    git -C "$staging" restore --source="$donor" --staged --worktree -- \
+        extern/uam \
+        include/fast/backends/gfx_deko3d.h \
+        src/fast/backends/gfx_deko3d.cpp
+    git -C "$staging" apply --index "$patch"
+fi
+git -C "$staging" diff --exit-code
+
+# Publish the prepared directory only after the complete patch applies.
+mv -T --no-clobber -- "$staging" "$destination"
+if [[ -e $staging ]]; then
+    echo "Another process created: $destination" >&2
+    exit 2
+fi
+
+printf 'Prepared libultraship (%s) at %s\n' "$mode" "$destination"
+git -C "$destination" write-tree

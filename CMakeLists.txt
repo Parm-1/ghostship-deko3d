@@ -4,6 +4,16 @@ cmake_minimum_required(VERSION 3.20 FATAL_ERROR)
 project(Ghostship VERSION 3.0.0 LANGUAGES C CXX ASM)
 include(FetchContent)
 
+set(LIBULTRASHIP_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libultraship")
+if(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
+    set(GHOSTSHIP_SWITCH_LIBULTRASHIP_SOURCE_DIR "${LIBULTRASHIP_SOURCE_DIR}" CACHE PATH "Prepared Switch libultraship source")
+    set(LIBULTRASHIP_SOURCE_DIR "${GHOSTSHIP_SWITCH_LIBULTRASHIP_SOURCE_DIR}")
+    option(GHOSTSHIP_SWITCH_DEKO3D "Enable the Switch deko3d renderer" OFF)
+    if(GHOSTSHIP_SWITCH_DEKO3D AND NOT EXISTS "${LIBULTRASHIP_SOURCE_DIR}/cmake/dependencies/switch-deko3d.cmake")
+        message(FATAL_ERROR "Prepare the deko3d libultraship source with tools/switch/prepare-libultraship.sh and set GHOSTSHIP_SWITCH_LIBULTRASHIP_SOURCE_DIR")
+    endif()
+endif()
+
 include(cmake/ghostship-cvars.cmake)
 include(cmake/lus-cvars.cmake)
 
@@ -491,14 +501,15 @@ set(EXCLUDE_MPQ_SUPPORT TRUE CACHE BOOL "")
 set(ENABLE_EXP_AUTO_CONFIGURE_CONTROLLERS ON CACHE BOOL "")
 add_compile_definitions(EXCLUDE_MPQ_SUPPORT)
 
+
 if(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
-    find_package(SDL2)
+    find_package(SDL2 REQUIRED)
 endif()
 
 include_directories(
   ${CMAKE_CURRENT_SOURCE_DIR}
-  ${CMAKE_CURRENT_SOURCE_DIR}/libultraship/include
-  ${CMAKE_CURRENT_SOURCE_DIR}/libultraship/include/libultraship
+  ${LIBULTRASHIP_SOURCE_DIR}/include
+  ${LIBULTRASHIP_SOURCE_DIR}/include/libultraship
   ${SDL2_INCLUDE_DIRS}
   ${GLEW_INCLUDE_DIRS}
   ${dr_libs_SOURCE_DIR}
@@ -590,7 +601,7 @@ endif()
 # configures once per ABI, and an in-source build dir has them all writing the
 # same libImGui.a/libstb.a/libmonocypher.a — whichever ABI ran last wins and the
 # other fails to link with "is incompatible with aarch64linux".
-add_subdirectory(libultraship ${CMAKE_BINARY_DIR}/libultraship)
+add_subdirectory("${LIBULTRASHIP_SOURCE_DIR}" ${CMAKE_BINARY_DIR}/libultraship)
 add_dependencies(${PROJECT_NAME} libultraship)
 if(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     target_link_libraries(${PROJECT_NAME} PRIVATE libultraship)
@@ -1013,7 +1024,7 @@ if(Python3_Interpreter_FOUND AND NOT ANDROID)
     endforeach()
 endif()
 
-file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/libultraship/include/fast/interpreter.h" GHOSTSHIP_HAS_CUSTOM_UNIFORMS
+file(STRINGS "${LIBULTRASHIP_SOURCE_DIR}/include/fast/interpreter.h" GHOSTSHIP_HAS_CUSTOM_UNIFORMS
      REGEX "gfx_set_custom_uniform")
 if(GHOSTSHIP_HAS_CUSTOM_UNIFORMS)
     target_compile_definitions(${PROJECT_NAME} PRIVATE HAVE_GFX_CUSTOM_UNIFORMS=1)

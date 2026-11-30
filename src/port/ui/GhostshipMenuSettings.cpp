@@ -265,7 +265,7 @@ void GhostshipMenu::AddMenuSettings() {
                 .IsPercentage()
                 .Min(0.5f)
                 .Max(2.0f));
-#ifndef __WIIU__
+#if !defined(__WIIU__) && !defined(GHOSTSHIP_SWITCH_DEKO3D)
     AddWidget(path, "Anti-aliasing (MSAA)", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_MSAA_VALUE)
         .RaceDisable(false)
