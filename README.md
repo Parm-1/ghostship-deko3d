@@ -39,7 +39,7 @@ Your ROM needs to be in .z64 format. If it's in .n64 format, use the following t
 
 #### Nintendo Switch
 * Run one of the PC releases to generate an `sm64.o2r` file. After launching the game on PC, you will be able to find these files in the same directory as `Ghostship.exe` or `Ghostship.appimage`.
-* Copy the files to your sd card
+* Copy `sm64.o2r` next to the Ghostship NRO and `ghostship.o2r` on your SD card. [Switch build instructions](docs/switch-build.md)
 
 #### Android
 * Install the APK and launch it.

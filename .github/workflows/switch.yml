@@ -8,51 +8,60 @@ env:
 jobs:
   build-switch:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [opengl, deko3d]
     container:
-      image: devkitpro/devkita64:20260219
+      image: devkitpro/devkita64@sha256:82575ea78651b530b2e232bb3799cfd1fe331514e053d5f724bb4b28191fb79d
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          fetch-depth: 0 # full history so the libultraship submodule gitlink resolves
       # ccache-action doesn't run cleanly inside the devkitpro container, so cache the
       # ccache dir directly (workspace-relative so host and container share it).
       - name: Cache ccache
         uses: actions/cache@v6
         with:
-          key: switch-validation-ccache-${{ github.ref }}-${{ github.sha }}
+          key: switch-validation-ccache-${{ matrix.renderer }}-${{ github.ref }}-${{ github.sha }}
           restore-keys: |
-            switch-validation-ccache-${{ github.ref }}
-            switch-validation-ccache-
+            switch-validation-ccache-${{ matrix.renderer }}-${{ github.ref }}
+            switch-validation-ccache-${{ matrix.renderer }}-
           path: |
             .ccache
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache
-          sudo apt-get remove -y cmake
-          sudo dkp-pacman -R --noconfirm switch-tinyxml2 # devkitPro's tinyxml2 is too old and causes build issues
-          export CFLAGS="${CFLAGS} -include strings.h" # weird libzip error (pulled in by LUS) that only happens in CI and not for SoH
-          git -C libultraship remote add nx https://github.com/Net64DD/libultraship.git
-          git -C libultraship fetch nx
-          git -C libultraship checkout nx/main-nx-nightly
-          wget https://github.com/Kitware/CMake/releases/download/v3.28.3/cmake-3.28.3-linux-x86_64.sh -O /tmp/cmake.sh
+          sudo apt-get install -y ccache
+          sudo dkp-pacman -R --noconfirm switch-tinyxml2
+          wget -q https://github.com/Kitware/CMake/releases/download/v3.28.3/cmake-3.28.3-linux-x86_64.sh -O /tmp/cmake.sh
+          printf '%s  %s\n' 1276929b8a73a284652b42f449e2f29efe759ee18105f5bc3175a8a636c754c0 /tmp/cmake.sh | sha256sum -c -
           sudo sh /tmp/cmake.sh --prefix=/usr/local/ --exclude-subdir
-          # Route the devkitA64 cross-compiler through ccache; CCACHE_DIR is workspace-relative
-          # so the cached dir restored on the host is visible inside the container.
+      - name: Build Ghostship
+        env:
+          RENDERER: ${{ matrix.renderer }}
+        run: |
+          deko3d=OFF
+          if [ "$RENDERER" = deko3d ]; then
+            deko3d=ON
+          fi
+          tools/switch/prepare-libultraship.sh "$GITHUB_WORKSPACE/build-switch-lus" "$RENDERER"
+          export CFLAGS="${CFLAGS} -include strings.h"
           export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
-          cmake -H. -Bbuild-switch -GNinja -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake -DCMAKE_BUILD_TYPE:STRING=Release -D CMAKE_C_COMPILER_LAUNCHER=ccache -D CMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build build-switch --config Release -j3
-          wget -O gamecontrollerdb.txt https://github.com/mdqinc/SDL_GameControllerDB/blob/master/gamecontrollerdb.txt
-          mv README.md readme.txt
-          mv build-switch/*.nro Ghostship.nro
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          cmake -S . -B build-switch -GNinja \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGHOSTSHIP_SWITCH_LIBULTRASHIP_SOURCE_DIR="$GITHUB_WORKSPACE/build-switch-lus" \
+            -DGHOSTSHIP_SWITCH_DEKO3D="$deko3d" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build-switch --parallel 3
+          wget -qO gamecontrollerdb.txt https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/01af257a606ebec9b932f274129c383873bbda67/gamecontrollerdb.txt
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
-          name: Ghostship-switch
+          name: Ghostship-switch-${{ matrix.renderer }}
           retention-days: 1
           path: |
-            Ghostship.nro
+            build-switch/Ghostship.nro
             config.yml
             assets
             gamecontrollerdb.txt
