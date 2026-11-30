@@ -222,7 +222,7 @@ def score(args):
         "producer_spans": spans,
         "shader_events": {
             name: sum(row["event"] == name and first_ns <= row["ns"] <= last_ns for row in trace)
-            for name in ("shader_hit", "shader_miss")
+            for name in ("shader_hit", "shader_miss", "shader_unavailable")
         },
         "trace_sha256": hashlib.sha256(args.trace.read_bytes()).hexdigest(),
         "capture_sha256": hashlib.sha256(args.capture.read_bytes()).hexdigest(),
