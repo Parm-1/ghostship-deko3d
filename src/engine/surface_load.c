@@ -15,6 +15,7 @@
 #include "game/object_list_processor.h"
 #include "surface_load.h"
 #include "game/game_init.h"
+#include "port/mods/PortEnhancements.h"
 
 s32 unused8038BE90;
 
@@ -800,7 +801,7 @@ void load_object_collision_model(void) {
         return;
     }
 
-    bool visible = (marioDist < gCurrentObject->oDrawingDistance);
+    bool visible = marioDist < gCurrentObject->oDrawingDistance * gObjectDrawDistanceMultiplier;
 
     CALL_CANCELLABLE_EVENT(EntityDistanceLoad, &visible) {
         if (visible) {

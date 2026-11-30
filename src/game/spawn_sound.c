@@ -11,6 +11,7 @@
 #include "spawn_sound.h"
 #include "rumble_init.h"
 #include "port/features/Features.h"
+#include "port/mods/PortEnhancements.h"
 
 /*
  * execute an object's current sound state with a provided array
@@ -62,7 +63,7 @@ void create_sound_spawner(s32 soundMagic) {
  * separate left/right leg functions that went unused.
  */
 /**
- * Port: with Disable Draw Distance on, objects past their drawing distance stay rendered, and since object sounds
+ * Port: with extended draw distance, objects past their original drawing distance stay rendered, and since object sounds
  * only check that flag every chomp, cannon and Whomp in the level could be heard. This keeps the original distance
  * for sounds, matching where the object would have been culled (behavior_script.c and surface_load.c).
  */
@@ -70,7 +71,8 @@ static s32 cur_obj_beyond_original_draw_distance(void) {
     struct Object *obj = gCurrentObject;
     f32 dist;
 
-    if (!Port_FeatureInt("enhancements.disable_draw_distance", 0) || obj->oRoom != -1 || gMarioObject == NULL) {
+    if (obj->oRoom != -1 || gMarioObject == NULL ||
+        (gObjectDrawDistanceMultiplier <= 1.0f && !Port_FeatureInt("enhancements.disable_draw_distance", 0))) {
         return FALSE;
     }
 

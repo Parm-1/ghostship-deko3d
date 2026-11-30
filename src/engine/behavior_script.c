@@ -13,6 +13,7 @@
 #include "game/object_helpers.h"
 #include "game/object_list_processor.h"
 #include "graph_node.h"
+#include "port/mods/PortEnhancements.h"
 #include "surface_collision.h"
 
 // Macros for retrieving arguments from behavior scripts.
@@ -996,7 +997,7 @@ void cur_obj_update(void) {
         } else if ((objFlags & OBJ_FLAG_COMPUTE_DIST_TO_MARIO) && gCurrentObject->collisionData == NULL) {
             if (!(objFlags & OBJ_FLAG_ACTIVE_FROM_AFAR)) {
                 bool inRange = distanceFromMario <= gCurrentObject->oDrawingDistance;
-                bool visible = inRange;
+                bool visible = distanceFromMario <= gCurrentObject->oDrawingDistance * gObjectDrawDistanceMultiplier;
 
                 CALL_CANCELLABLE_EVENT(EntityDistanceRender, &visible) {
                     // If the object has a render distance, check if it should be shown.
