@@ -74,8 +74,10 @@ Launch in full-memory Homebrew Menu mode.
 
 For the hardware comparison, use the same game archive and settings on both
 builds. Select 60 FPS, enable VSync and use 1× internal resolution with low
-resolution mode off and MSAA at 1×. Use stock clocks with external overrides
-disabled. Verify the resolutions and frame cadence on the console.
+resolution mode off and MSAA at 1×. Leave Disable Draw Distance and Use
+Alternate Assets off for the standard-content routes. Use stock clocks with
+external overrides disabled. Verify the resolutions and frame cadence on the
+console.
 
 ## Stock-clock comparison protocol
 
