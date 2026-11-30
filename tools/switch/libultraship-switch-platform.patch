@@ -1,0 +1,1200 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index eca30c9c09f216cf30adbf8b0a0424bbf18883ad..e43eb25f2b46b132c26177561c74199e21fca514 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -63,6 +63,10 @@ if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     include(cmake/dependencies/ios.cmake)
+ endif()
+ 
++if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
++    include(cmake/dependencies/switch.cmake)
++endif()
++
+ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+     include(cmake/dependencies/linux.cmake)
+ endif()
+diff --git a/cmake/cvars.cmake b/cmake/cvars.cmake
+index 98b7a5b2fbaa506e05e6871d20e8362ade8f3f3d..365b5b4bc1a15b751059f2f8c0f67c913b2edde3 100644
+--- a/cmake/cvars.cmake
++++ b/cmake/cvars.cmake
+@@ -23,6 +23,7 @@ set(CVAR_ALLOW_BACKGROUND_INPUTS "gAllowBackgroundInputs" CACHE STRING "")
+ set(CVAR_SCRIPT_SAFE_LEVEL "gScriptSafeLevel" CACHE STRING "")
+ set(CVAR_MENU_TOGGLE_KEY "gMenuToggleKey" CACHE STRING "")
+ set(CVAR_MENU_PAD_TOGGLE "gMenuPadToggle" CACHE STRING "")
++set(CVAR_SWITCH_PERF_MODE "gSwitchPerfMode" CACHE STRING "")
+ 
+ add_compile_definitions(
+ 	CVAR_VSYNC_ENABLED="${CVAR_VSYNC_ENABLED}"
+@@ -50,4 +51,5 @@ add_compile_definitions(
+ 	CVAR_SCRIPT_SAFE_LEVEL="${CVAR_SCRIPT_SAFE_LEVEL}"
+ 	CVAR_MENU_TOGGLE_KEY="${CVAR_MENU_TOGGLE_KEY}"
+ 	CVAR_MENU_PAD_TOGGLE="${CVAR_MENU_PAD_TOGGLE}"
++	CVAR_SWITCH_PERF_MODE="${CVAR_SWITCH_PERF_MODE}"
+ )
+diff --git a/cmake/dependencies/common.cmake b/cmake/dependencies/common.cmake
+index e67115eacfd97fbb4bf65bc7919893e2dad46fd8..b20696364d360d02be8e38080714632a45c0dd07 100644
+--- a/cmake/dependencies/common.cmake
++++ b/cmake/dependencies/common.cmake
+@@ -3,8 +3,18 @@ include(FetchContent)
+ find_package(OpenGL QUIET)
+ 
+ #=================== ImGui ===================
++
++set(imgui_switch_patch_file ${CMAKE_CURRENT_SOURCE_DIR}/cmake/dependencies/patches/imgui-switch-config.patch)
+ set(imgui_fixes_and_config_patch_file ${CMAKE_CURRENT_SOURCE_DIR}/cmake/dependencies/patches/imgui-fixes-and-config.patch)
+-set(imgui_apply_patch_command ${CMAKE_COMMAND} -Dpatch_file=${imgui_fixes_and_config_patch_file} -Dwith_reset=TRUE -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/dependencies/git-patch.cmake)
++
++set(imgui_patch_base_command ${CMAKE_COMMAND} -Dpatch_file=${imgui_fixes_and_config_patch_file} -Dwith_reset=TRUE -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/dependencies/git-patch.cmake)
++set(imgui_patch_switch_command ${CMAKE_COMMAND} -Dpatch_file=${imgui_switch_patch_file} -Dwith_reset=FALSE -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/dependencies/git-patch.cmake)
++
++if (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
++    set(imgui_apply_patch_command ${imgui_patch_base_command} COMMAND ${imgui_patch_switch_command})
++else()
++    set(imgui_apply_patch_command ${imgui_patch_base_command})
++endif()
+ 
+ FetchContent_Declare(
+     ImGui
+@@ -40,7 +50,7 @@ target_include_directories(ImGui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/
+ 
+ # ========= Vulkan =============
+ if (NOT CMAKE_SYSTEM_NAME STREQUAL "iOS" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Android"
+-    AND NOT XBOX_UWP)
++    AND NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch" AND NOT XBOX_UWP)
+     list(INSERT CMAKE_MODULE_PATH 0 "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+ 
+     if(WIN32 AND NOT DEFINED ENV{VULKAN_SDK} AND EXISTS "C:/VulkanSDK")
+diff --git a/cmake/dependencies/patches/imgui-switch-config.patch b/cmake/dependencies/patches/imgui-switch-config.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed2edcb33ad256372b4b422817bd4442914d0657
+--- /dev/null
++++ b/cmake/dependencies/patches/imgui-switch-config.patch
+@@ -0,0 +1,78 @@
++From 440ef6c2d43395d1b5c36132d7774bb6f24532ed Mon Sep 17 00:00:00 2001
++From: Tim Schneeberger <tim.schneeberger@outlook.de>
++Date: Sun, 28 Dec 2025 23:46:16 +0100
++Subject: [PATCH] Switch patches
++
++---
++ backends/imgui_impl_sdl2.cpp |  3 ---
++ imconfig.h                   | 11 ++++++++++-
++ imgui.cpp                    |  7 +++++++
++ 3 files changed, 17 insertions(+), 4 deletions(-)
++
++diff --git a/backends/imgui_impl_sdl2.cpp b/backends/imgui_impl_sdl2.cpp
++index f3a31c5c..52a67f5a 100644
++--- a/backends/imgui_impl_sdl2.cpp
+++++ b/backends/imgui_impl_sdl2.cpp
++@@ -122,7 +122,7 @@
++ #include <emscripten/em_js.h>
++ #endif
++
++-#if SDL_VERSION_ATLEAST(2,0,4) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IOS) && !defined(__amigaos4__)
+++#if SDL_VERSION_ATLEAST(2,0,4) && !defined(__EMSCRIPTEN__) && !defined(__SWITCH__) && !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IOS) && !defined(__amigaos4__)
++ #define SDL_HAS_CAPTURE_AND_GLOBAL_MOUSE    1
++ #else
++ #define SDL_HAS_CAPTURE_AND_GLOBAL_MOUSE    0
++@@ -133,7 +133,9 @@
++ #define SDL_HAS_PER_MONITOR_DPI             SDL_VERSION_ATLEAST(2,0,4)
++ #define SDL_HAS_VULKAN                      SDL_VERSION_ATLEAST(2,0,6)
++ #define SDL_HAS_DISPLAY_EVENT               SDL_VERSION_ATLEAST(2,0,9)
+++#ifndef __SWITCH__
++ #define SDL_HAS_OPEN_URL                    SDL_VERSION_ATLEAST(2,0,14)
+++#endif
++ #define SDL_HAS_SHOW_WINDOW_ACTIVATION_HINT SDL_VERSION_ATLEAST(2,0,18)
++ #if SDL_HAS_VULKAN
++ #include <SDL_vulkan.h>
++diff --git a/imconfig.h b/imconfig.h
++index ee64116f..415f83c1 100644
++--- a/imconfig.h
+++++ b/imconfig.h
++@@ -141,3 +141,9 @@ namespace ImGui
++
++ // handle https://github.com/ocornut/imgui/issues/1641 the old way
++ #define ImTextureID void*
+++
+++#ifdef __SWITCH__
+++#define IMGUI_IMPL_OPENGL_LOADER_CUSTOM
+++#define GL_GLEXT_PROTOTYPES 1
+++#include <glad/glad.h>
+++#endif
++diff --git a/imgui.cpp b/imgui.cpp
++index 573efe24..b4a572f3 100644
++--- a/imgui.cpp
+++++ b/imgui.cpp
++@@ -20792,9 +20792,15 @@ static void Platform_SetClipboardTextFn_DefaultImpl(ImGuiContext* ctx, const cha
++ #if defined(__APPLE__) && TARGET_OS_IPHONE
++ #define IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS
++ #endif
+++
++ #if defined(__3DS__)
++ #define IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS
++ #endif
+++
+++#if defined(__SWITCH__)
+++#define IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS
+++#endif
+++
++ #if defined(_WIN32) && defined(IMGUI_DISABLE_WIN32_FUNCTIONS)
++ #define IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS
++ #endif
++@@ -20819,6 +20825,7 @@ static bool Platform_OpenInShellFn_DefaultImpl(ImGuiContext*, const char* path)
++ #include <unistd.h>
++ static bool Platform_OpenInShellFn_DefaultImpl(ImGuiContext*, const char* path)
++ {
+++
++ #if defined(__APPLE__)
++     const char* args[] { "open", "--", path, NULL };
++ #else
++--
++2.52.0
+diff --git a/cmake/dependencies/switch.cmake b/cmake/dependencies/switch.cmake
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5fb002bda2be30b8541db889edaa4c3a7319388
+--- /dev/null
++++ b/cmake/dependencies/switch.cmake
+@@ -0,0 +1,71 @@
++set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
++
++# ========= ImGui =========
++target_include_directories(ImGui PRIVATE ${DEVKITPRO}/portlibs/switch/include/ ${DEVKITPRO}/portlibs/switch/include/SDL2)
++
++#=================== nlohmann-json ===================
++find_package(nlohmann_json QUIET)
++if (NOT ${nlohmann_json_FOUND})
++    FetchContent_Declare(
++        nlohmann_json
++        GIT_REPOSITORY https://github.com/nlohmann/json.git
++        GIT_TAG v3.11.3
++        OVERRIDE_FIND_PACKAGE
++    )
++    FetchContent_MakeAvailable(nlohmann_json)
++endif()
++
++#=================== tinyxml2 ===================
++find_package(tinyxml2 QUIET)
++if (NOT ${tinyxml2_FOUND})
++    set(tinyxml2_BUILD_TESTING OFF)
++    FetchContent_Declare(
++        tinyxml2
++        GIT_REPOSITORY https://github.com/leethomason/tinyxml2.git
++        GIT_TAG 10.0.0
++        OVERRIDE_FIND_PACKAGE
++    )
++    FetchContent_MakeAvailable(tinyxml2)
++endif()
++
++#=================== spdlog ===================
++find_package(spdlog QUIET)
++if (NOT ${spdlog_FOUND})
++    add_compile_definitions(SPDLOG_PREVENT_CHILD_FD) # disables fcntl(FD_CLOEXEC)
++    set(SPDLOG_BUILD_EXAMPLE OFF)
++    FetchContent_Declare(
++        spdlog
++        GIT_REPOSITORY https://github.com/gabime/spdlog.git
++        GIT_TAG v1.14.1
++        OVERRIDE_FIND_PACKAGE
++    )
++    FetchContent_MakeAvailable(spdlog)
++endif()
++
++target_compile_definitions(spdlog PRIVATE -D_POSIX_C_SOURCE=200809L)
++
++#=================== libzip ===================
++find_package(libzip QUIET)
++if (NOT ${libzip_FOUND})
++    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
++    set(BUILD_TOOLS OFF)
++    set(BUILD_REGRESS OFF)
++    set(BUILD_EXAMPLES OFF)
++    set(BUILD_DOC OFF)
++    set(BUILD_OSSFUZZ OFF)
++    set(BUILD_SHARED_LIBS OFF)
++    set(ENABLE_ZSTD OFF)
++    FetchContent_Declare(
++        libzip
++        GIT_REPOSITORY https://github.com/nih-at/libzip.git
++        GIT_TAG v1.10.1
++        OVERRIDE_FIND_PACKAGE
++    )
++    FetchContent_MakeAvailable(libzip)
++    list(APPEND ADDITIONAL_LIB_INCLUDES ${libzip_SOURCE_DIR}/lib ${libzip_BINARY_DIR})
++endif()
++
++# ========= StormLib =========
++if (INCLUDE_MPQ_SUPPORT)
++    target_compile_definitions(storm PRIVATE _POSIX_C_SOURCE=200809L)
++endif ()
+\ No newline at end of file
+diff --git a/include/fast/backends/gfx_opengl.h b/include/fast/backends/gfx_opengl.h
+index fc48b9f54d0e51263185b4b35399c6164fe04076..49a63ae785a71f69be673b9733081256efc44cb2 100644
+--- a/include/fast/backends/gfx_opengl.h
++++ b/include/fast/backends/gfx_opengl.h
+@@ -23,6 +23,9 @@ class ResourceManager;
+ #elif __APPLE__
+ #include <SDL2/SDL.h>
+ #include <GL/glew.h>
++#elif __SWITCH__
++#include <SDL2/SDL.h>
++#include <glad/glad.h>
+ #elif USE_OPENGLES
+ #include <SDL2/SDL.h>
+ #include <GLES3/gl3.h>
+diff --git a/include/libultraship/classes.h b/include/libultraship/classes.h
+index fd71529a42756cd93a1d0980910dde48cff011d9..59bd66bb4387dc554d752b01e7be08ad0602da10 100644
+--- a/include/libultraship/classes.h
++++ b/include/libultraship/classes.h
+@@ -58,4 +58,7 @@
+ #ifdef __APPLE__
+ #include "ship/utils/AppleFolderManager.h"
+ #endif
++#ifdef __SWITCH__
++#include "ship/port/switch/SwitchImpl.h"
++#endif
+ #endif
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 408bb8ebebe4bebadec019c3cdd0f19906500557..888d39d4610a56fed4212726125fe314d8e71817 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -110,7 +110,7 @@ target_include_directories(libultraship
+ 
+ #=================== Linking ===================
+ if(INCLUDE_MPQ_SUPPORT)
+-    if (NOT CMAKE_SYSTEM_NAME STREQUAL "Windows" AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
++    if (NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Windows" AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+         target_link_libraries(libultraship PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,storm>")
+     else()
+         target_link_libraries(libultraship PUBLIC storm)
+@@ -340,4 +340,3 @@ if ("${CMAKE_CXX_COMPILER_ID}" MATCHES "GNU|Clang")
+     )
+     endif()
+ endif()
+-
+diff --git a/src/fast/Fast3dWindow.cpp b/src/fast/Fast3dWindow.cpp
+index cb7734329431bf671d9756145a588d1cdb328c8d..9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55 100644
+--- a/src/fast/Fast3dWindow.cpp
++++ b/src/fast/Fast3dWindow.cpp
+@@ -381,7 +381,7 @@ uint32_t Fast3dWindow::GetCurrentRefreshRate() {
+ }
+ 
+ bool Fast3dWindow::SupportsWindowedFullscreen() {
+-#ifdef __APPLE__
++#if defined(__APPLE__) || defined(__SWITCH__)
+     return false;
+ #endif
+ 
+diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
+index 98287c866085bf9ccaa0980da6f2d4151cd0cf26..f542f2490c264fcd0d74a87bb695243ac62e1d84 100644
+--- a/src/fast/backends/gfx_opengl.cpp
++++ b/src/fast/backends/gfx_opengl.cpp
+@@ -819,7 +819,9 @@ void GfxRenderingAPIOGL::UploadTextureMip(const uint8_t* rgba32_buf, uint32_t wi
+     }
+ }
+ 
+-#ifdef USE_OPENGLES
++#if defined(__SWITCH__)
++#define GL_MIRROR_CLAMP_TO_EDGE 0x8743
++#elif defined(USE_OPENGLES)
+ // 0x8743 is INVALID_ENUM on ES3/WebGL2; mirrored repeat is the closest valid mode
+ #define GL_MIRROR_CLAMP_TO_EDGE GL_MIRRORED_REPEAT
+ #endif
+@@ -989,7 +991,7 @@ void GfxRenderingAPIOGL::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size
+ }
+ 
+ void GfxRenderingAPIOGL::Init() {
+-#if !defined(__linux__) && !defined(__OpenBSD__) && !defined(USE_OPENGLES)
++#if !defined(__SWITCH__) && !defined(__linux__) && !defined(__OpenBSD__) && !defined(USE_OPENGLES)
+     glewInit();
+ #endif
+ 
+diff --git a/src/fast/backends/gfx_sdl2.cpp b/src/fast/backends/gfx_sdl2.cpp
+index 4b94b60b87f7afe3f92e05c75865932dbe1827e2..98f6e3116c4576c754e135fa45fb1ba9c63b602f 100644
+--- a/src/fast/backends/gfx_sdl2.cpp
++++ b/src/fast/backends/gfx_sdl2.cpp
+@@ -31,6 +31,11 @@
+ #endif
+ #include "fast/backends/gfx_metal.h"
+ #include "ship/utils/macUtils.h"
++#elif __SWITCH__
++#include <SDL2/SDL.h>
++#include <switch.h>
++#include <glad/glad.h>
++#include "ship/port/switch/SwitchImpl.h"
+ #else
+ #include <SDL2/SDL.h>
+ #ifdef ENABLE_VULKAN
+@@ -241,6 +246,10 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
++#elif defined(__SWITCH__)
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+ #endif
+ 
+ #ifdef _WIN32
+@@ -264,6 +273,11 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+     char title[512];
+     int len = snprintf(title, sizeof(title), "%s (%s)", gameName, gfxApiName);
+ 
++#ifdef __SWITCH__
++    // For Switch we need to set the window width before creating the window
++    Ship::Switch::GetDisplaySize(&mWindowWidth, &mWindowHeight);
++#endif
++
+ #if defined(__IOS__) || defined(__ANDROID__)
+     Uint32 flags = SDL_WINDOW_BORDERLESS | SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
+ #else
+@@ -322,19 +336,25 @@ void GfxWindowBackendSDL2::Init(const char* gameName, const char* gfxApiName, bo
+ #ifdef __EMSCRIPTEN__
+         // Browser: window geometry is CSS points; the canvas backing store is scaled by the device pixel ratio.
+         SDL_GetWindowSize(mWnd, &mWindowWidth, &mWindowHeight);
+-#else
++#elif !defined(__SWITCH__)
+         SDL_GL_GetDrawableSize(mWnd, &mWindowWidth, &mWindowHeight);
+ #endif
+ 
++#ifndef __SWITCH__
+         if (startFullScreen) {
+             SetFullscreenImpl(true, false);
+         }
++#endif
+ 
+         mCtx = SDL_GL_CreateContext(mWnd);
+ 
+         SDL_GL_MakeCurrent(mWnd, mCtx);
+         SDL_GL_SetSwapInterval(mVsyncEnabled ? 1 : 0);
+-
++#ifdef __SWITCH__
++        if (!gladLoadGLLoader(SDL_GL_GetProcAddress)) {
++            printf("Failed to initialize glad\n");
++        }
++#endif
+         window_impl.Opengl = { mWnd, mCtx };
+     } else if (use_vulkan) {
+ #ifdef ENABLE_VULKAN
+@@ -574,7 +594,9 @@ void GfxWindowBackendSDL2::HandleSingleEvent(SDL_Event& event) {
+         case SDL_WINDOWEVENT:
+             switch (event.window.event) {
+                 case SDL_WINDOWEVENT_SIZE_CHANGED:
+-#if defined(__APPLE__) && defined(__IOS__)
++#ifdef __SWITCH__
++                    Ship::Switch::GetDisplaySize(&mWindowWidth, &mWindowHeight);
++#elif defined(__APPLE__) && defined(__IOS__)
+                     if (mRenderer != nullptr) {
+                         // Metal: drawable pixels, not window points.
+                         SDL_GetRendererOutputSize(mRenderer, &mWindowWidth, &mWindowHeight);
+@@ -753,7 +775,11 @@ bool GfxWindowBackendSDL2::CanDisableVsync() {
+ }
+ 
+ bool GfxWindowBackendSDL2::IsRunning() {
++#ifdef __SWITCH__
++    return mIsRunning && Ship::Switch::IsRunning();
++#else
+     return mIsRunning;
++#endif
+ }
+ 
+ void GfxWindowBackendSDL2::Destroy() {
+@@ -764,6 +790,9 @@ void GfxWindowBackendSDL2::Destroy() {
+     if (mCtx != nullptr) {
+         SDL_GL_DeleteContext(mCtx);
+     }
++#ifdef __SWITCH__
++    Ship::Switch::Exit();
++#endif
+     SDL_DestroyWindow(mWnd);
+     SDL_Quit();
+ }
+diff --git a/src/libultraship/libultra/os.cpp b/src/libultraship/libultra/os.cpp
+index 692f0ecedf59c0531d19a96e0a88d23c4b100d99..b3b7e5f05341f50072a5062b56c5a0f9ca877a6e 100644
+--- a/src/libultraship/libultra/os.cpp
++++ b/src/libultraship/libultra/os.cpp
+@@ -18,6 +18,7 @@ int32_t osContInit(OSMesgQueue* mq, uint8_t* controllerBits, OSContStatus* statu
+     *controllerBits = 0;
+     status->status |= 1;
+ 
++#ifndef __SWITCH__
+     std::string controllerDb = Ship::Context::LocateFileAcrossAppDirs("gamecontrollerdb.txt");
+     int mappingsAdded = SDL_GameControllerAddMappingsFromFile(controllerDb.c_str());
+     if (mappingsAdded >= 0) {
+@@ -25,6 +26,7 @@ int32_t osContInit(OSMesgQueue* mq, uint8_t* controllerBits, OSContStatus* statu
+     } else {
+         SPDLOG_ERROR("Failed add SDL game controller mappings from \"{}\" ({})", controllerDb, SDL_GetError());
+     }
++#endif
+ 
+     SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
+     if (SDL_Init(SDL_INIT_GAMECONTROLLER) != 0) {
+diff --git a/src/ship/CMakeLists.txt b/src/ship/CMakeLists.txt
+index 71ddbfc62af97c3336e436624663debf2fa0c51b..f5b9d683061e430c9cceb61d97ad89e3298afe04 100644
+--- a/src/ship/CMakeLists.txt
++++ b/src/ship/CMakeLists.txt
+@@ -105,8 +105,15 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Android" OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     set(Source_Files__Port
+         ${CMAKE_CURRENT_SOURCE_DIR}/port/mobile/MobileImpl.cpp
+     )
++elseif (CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
++    set(Source_Files__Port
++        ${CMAKE_CURRENT_SOURCE_DIR}/port/switch/SwitchController.h
++        ${CMAKE_CURRENT_SOURCE_DIR}/port/switch/SwitchController.cpp
++        ${CMAKE_CURRENT_SOURCE_DIR}/port/switch/SwitchImpl.h
++        ${CMAKE_CURRENT_SOURCE_DIR}/port/switch/SwitchImpl.cpp
++        ${CMAKE_CURRENT_SOURCE_DIR}/port/switch/SwitchPerformanceProfiles.h
++    )
+ endif()
+-
+ source_group("port" FILES ${Source_Files__Port})
+ target_sources(libultraship PRIVATE ${Source_Files__Port})
+ 
+diff --git a/src/ship/controller/controldevice/controller/mapping/factories/GyroMappingFactory.cpp b/src/ship/controller/controldevice/controller/mapping/factories/GyroMappingFactory.cpp
+index 7208d8eda33c49787d17828ba871e254036c2abb..ff8af3474115dd7d7b405ad67e1a4d38cf216260 100644
+--- a/src/ship/controller/controldevice/controller/mapping/factories/GyroMappingFactory.cpp
++++ b/src/ship/controller/controldevice/controller/mapping/factories/GyroMappingFactory.cpp
+@@ -43,9 +43,11 @@ GyroMappingFactory::CreateGyroMappingFromSDLInput(uint8_t portIndex, std::shared
+ 
+     for (auto [instanceId, gamepad] :
+          controlDeck->GetConnectedPhysicalDeviceManager()->GetConnectedSDLGamepadsForPort(portIndex)) {
++#ifndef __SWITCH__
+         if (!SDL_GameControllerHasSensor(gamepad, SDL_SENSOR_GYRO)) {
+             continue;
+         }
++#endif
+ 
+         for (int32_t button = SDL_CONTROLLER_BUTTON_A; button < SDL_CONTROLLER_BUTTON_MAX; button++) {
+             if (SDL_GameControllerGetButton(gamepad, static_cast<SDL_GameControllerButton>(button))) {
+diff --git a/src/ship/controller/controldevice/controller/mapping/factories/RumbleMappingFactory.cpp b/src/ship/controller/controldevice/controller/mapping/factories/RumbleMappingFactory.cpp
+index 3cf3208572ae2d5a5131d3faf49037e3645d2579..33c69d22358845623c14dc7dff52282dc47d5504 100644
+--- a/src/ship/controller/controldevice/controller/mapping/factories/RumbleMappingFactory.cpp
++++ b/src/ship/controller/controldevice/controller/mapping/factories/RumbleMappingFactory.cpp
+@@ -50,9 +50,11 @@ std::shared_ptr<ControllerRumbleMapping> RumbleMappingFactory::CreateRumbleMappi
+ 
+     for (auto [instanceId, gamepad] :
+          controlDeck->GetConnectedPhysicalDeviceManager()->GetConnectedSDLGamepadsForPort(portIndex)) {
++#ifndef __SWITCH__
+         if (!SDL_GameControllerHasRumble(gamepad)) {
+             continue;
+         }
++#endif
+ 
+         for (int32_t button = SDL_CONTROLLER_BUTTON_A; button < SDL_CONTROLLER_BUTTON_MAX; button++) {
+             if (SDL_GameControllerGetButton(gamepad, static_cast<SDL_GameControllerButton>(button))) {
+diff --git a/src/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp b/src/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp
+index b3f6a462d902e7463e25fcc1d1fb8f1579ca5ce9..2ea9900d674833f12866de9fe71483e6b8e7cb82 100644
+--- a/src/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp
++++ b/src/ship/controller/controldevice/controller/mapping/sdl/SDLGyroMapping.cpp
+@@ -5,6 +5,9 @@
+ #include "ship/config/ConsoleVariable.h"
+ #include "ship/utils/StringHelper.h"
+ #include "ship/controller/controldeck/ControlDeck.h"
++#ifdef __SWITCH__
++#include "ship/port/switch/SwitchController.h"
++#endif
+ 
+ namespace Ship {
+ SDLGyroMapping::SDLGyroMapping(uint8_t portIndex, float sensitivity, float neutralPitch, float neutralYaw,
+@@ -18,6 +21,23 @@ SDLGyroMapping::SDLGyroMapping(uint8_t portIndex, float sensitivity, float neutr
+ }
+ 
+ void SDLGyroMapping::Recalibrate() {
++#ifdef __SWITCH__
++    float pitch = 0.0f;
++    float yaw = 0.0f;
++    float roll = 0.0f;
++    if (SwitchController::GetInstance().ReadGyro(mPortIndex, pitch, yaw, roll)) {
++        mNeutralPitch = pitch;
++        mNeutralYaw = yaw;
++        mNeutralRoll = roll;
++        return;
++    }
++
++    mNeutralPitch = 0.0f;
++    mNeutralYaw = 0.0f;
++    mNeutralRoll = 0.0f;
++    return;
++#endif
++
+     for (const auto& [instanceId, gamepad] :
+          mControlDeck->GetConnectedPhysicalDeviceManager()->GetConnectedSDLGamepadsForPort(mPortIndex)) {
+         if (!SDL_GameControllerHasSensor(gamepad, SDL_SENSOR_GYRO)) {
+@@ -42,11 +62,30 @@ void SDLGyroMapping::Recalibrate() {
+ }
+ 
+ void SDLGyroMapping::UpdatePad(float& x, float& y) {
++#ifdef __SWITCH__
++    float pitch = 0.0f;
++    float yaw = 0.0f;
++    float roll = 0.0f;
++    if (!SwitchController::GetInstance().ReadGyro(mPortIndex, pitch, yaw, roll)) {
++        x = 0.0f;
++        y = 0.0f;
++        return;
++    }
++
++    x = (pitch - mNeutralPitch) * mSensitivity;
++    y = (yaw - mNeutralYaw) * mSensitivity;
++    return;
++#else
++/*
++ * Skip this check on Switch since it will make the gyro preview non-functional
++ * when the menu gamepad navigation is on. It's not a big deal to not block gyro while in a menu as it is used rarely anyways.
++ */
+     if (mControlDeck->GamepadGameInputBlocked()) {
+         x = 0;
+         y = 0;
+         return;
+     }
++#endif
+ 
+     for (const auto& [instanceId, gamepad] :
+          mControlDeck->GetConnectedPhysicalDeviceManager()->GetConnectedSDLGamepadsForPort(mPortIndex)) {
+@@ -99,6 +138,9 @@ void SDLGyroMapping::EraseFromConfig() {
+ }
+ 
+ std::string SDLGyroMapping::GetPhysicalDeviceName() {
++#ifdef __SWITCH__
++    return "Switch Controller";
++#endif
+     return "SDL Gamepad";
+ }
+ } // namespace Ship
+diff --git a/src/ship/controller/controldevice/controller/mapping/sdl/SDLRumbleMapping.cpp b/src/ship/controller/controldevice/controller/mapping/sdl/SDLRumbleMapping.cpp
+index 6044fa4ec9cb3fc38e2b1f3591a4dacf0376fa12..592c1fba950e1e60f529012c49a910fdd1738342 100644
+--- a/src/ship/controller/controldevice/controller/mapping/sdl/SDLRumbleMapping.cpp
++++ b/src/ship/controller/controldevice/controller/mapping/sdl/SDLRumbleMapping.cpp
+@@ -3,6 +3,9 @@
+ #include "ship/config/ConsoleVariable.h"
+ #include "ship/utils/StringHelper.h"
+ #include "ship/controller/controldeck/ControlDeck.h"
++#ifdef __SWITCH__
++#include "ship/port/switch/SwitchController.h"
++#endif
+ 
+ namespace Ship {
+ SDLRumbleMapping::SDLRumbleMapping(uint8_t portIndex, uint8_t lowFrequencyIntensityPercentage,
+@@ -18,6 +21,12 @@ SDLRumbleMapping::SDLRumbleMapping(uint8_t portIndex, uint8_t lowFrequencyIntens
+ }
+ 
+ void SDLRumbleMapping::StartRumble() {
++#ifdef __SWITCH__
++    SwitchController::GetInstance().SendRumble(
++        mPortIndex, mLowFrequencyIntensityPercentage / 100.0f, mHighFrequencyIntensityPercentage / 100.0f);
++    return;
++#endif
++
+     for (const auto& [instanceId, gamepad] :
+          mControlDeck->GetConnectedPhysicalDeviceManager()->GetConnectedSDLGamepadsForPort(mPortIndex)) {
+         SDL_GameControllerRumble(gamepad, mLowFrequencyIntensity, mHighFrequencyIntensity, 0);
+@@ -25,6 +34,11 @@ void SDLRumbleMapping::StartRumble() {
+ }
+ 
+ void SDLRumbleMapping::StopRumble() {
++#ifdef __SWITCH__
++    SwitchController::GetInstance().SendRumble(mPortIndex, 0.0f, 0.0f);
++    return;
++#endif
++
+     for (const auto& [instanceId, gamepad] :
+          mControlDeck->GetConnectedPhysicalDeviceManager()->GetConnectedSDLGamepadsForPort(mPortIndex)) {
+         SDL_GameControllerRumble(gamepad, 0, 0, 0);
+@@ -67,6 +81,9 @@ void SDLRumbleMapping::EraseFromConfig() {
+ }
+ 
+ std::string SDLRumbleMapping::GetPhysicalDeviceName() {
++#ifdef __SWITCH__
++    return "Switch Controller";
++#endif
+     return "SDL Gamepad";
+ }
+ } // namespace Ship
+diff --git a/src/ship/port/switch/SwitchController.cpp b/src/ship/port/switch/SwitchController.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..283b4ed66db6a3d25c8219b2e1d8c88f14ce05d2
+--- /dev/null
++++ b/src/ship/port/switch/SwitchController.cpp
+@@ -0,0 +1,139 @@
++#ifdef __SWITCH__
++#include "SwitchController.h"
++#include <algorithm>
++
++namespace Ship {
++
++static constexpr uint64_t CONTROLLER_MASK = 1UL;
++
++SwitchController& SwitchController::GetInstance() {
++    static SwitchController instance;
++    return instance;
++}
++
++HidNpadIdType SwitchController::GetNpadId(uint8_t portIndex) const {
++    const uint8_t clampedIndex = std::min<uint8_t>(portIndex, 3);
++    return static_cast<HidNpadIdType>(HidNpadIdType_No1 + clampedIndex);
++}
++
++bool SwitchController::EnsureInitialized(uint8_t portIndex) {
++    if (portIndex >= mControllers.size()) {
++        return false;
++    }
++
++    auto& controller = mControllers[portIndex];
++    if (controller.Initialized) {
++        return true;
++    }
++
++    const auto npadId = GetNpadId(portIndex);
++    const uint64_t padMask = (CONTROLLER_MASK << npadId) | (CONTROLLER_MASK << HidNpadIdType_Handheld);
++
++    padInitializeWithMask(&controller.State, padMask);
++    padUpdate(&controller.State);
++
++    hidInitializeVibrationDevices(controller.Handles[0], 2, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld);
++    hidInitializeVibrationDevices(controller.Handles[1], 2, npadId, HidNpadStyleTag_NpadJoyDual);
++
++    hidGetSixAxisSensorHandles(&controller.Sensors[0], 1, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld);
++    hidGetSixAxisSensorHandles(&controller.Sensors[1], 1, npadId, HidNpadStyleTag_NpadFullKey);
++    hidGetSixAxisSensorHandles(&controller.Sensors[2], 2, npadId, HidNpadStyleTag_NpadJoyDual);
++
++    for (auto& sensor : controller.Sensors) {
++        hidStartSixAxisSensor(sensor);
++    }
++
++    controller.Initialized = true;
++    return true;
++}
++
++bool SwitchController::ReadSixAxisState(uint8_t portIndex, HidSixAxisSensorState& state) {
++    if (!EnsureInitialized(portIndex)) {
++        return false;
++    }
++
++    auto& controller = mControllers[portIndex];
++    padUpdate(&controller.State);
++    const uint64_t styleSet = padGetStyleSet(&controller.State);
++
++    if (styleSet & HidNpadStyleTag_NpadFullKey) {
++        hidGetSixAxisSensorStates(controller.Sensors[1], &state, 1);
++        return true;
++    }
++
++    if (styleSet & HidNpadStyleTag_NpadJoyDual) {
++        const uint64_t attributes = padGetAttributes(&controller.State);
++        if (attributes & HidNpadAttribute_IsLeftConnected) {
++            hidGetSixAxisSensorStates(controller.Sensors[2], &state, 1);
++            return true;
++        }
++        if (attributes & HidNpadAttribute_IsRightConnected) {
++            hidGetSixAxisSensorStates(controller.Sensors[3], &state, 1);
++            return true;
++        }
++    }
++
++    if (styleSet & HidNpadStyleTag_NpadHandheld) {
++        hidGetSixAxisSensorStates(controller.Sensors[0], &state, 1);
++        return true;
++    }
++
++    return false;
++}
++
++bool SwitchController::ReadGyro(uint8_t portIndex, float& pitch, float& yaw, float& roll) {
++    HidSixAxisSensorState sixAxisState = {};
++    if (!ReadSixAxisState(portIndex, sixAxisState)) {
++        pitch = 0.0f;
++        yaw = 0.0f;
++        roll = 0.0f;
++        return false;
++    }
++
++    pitch = sixAxisState.angular_velocity.x * 8.0f;
++    yaw = sixAxisState.angular_velocity.y * 8.0f;
++    roll = sixAxisState.angular_velocity.z * 8.0f;
++    return true;
++}
++
++void SwitchController::SendRumble(uint8_t portIndex, float lowFrequencyAmplitude, float highFrequencyAmplitude) {
++    if (!EnsureInitialized(portIndex)) {
++        return;
++    }
++
++    auto& controller = mControllers[portIndex];
++    padUpdate(&controller.State);
++    const uint64_t styleSet = padGetStyleSet(&controller.State);
++
++    uint64_t externalStyle = 0;
++    if (styleSet & HidNpadStyleTag_NpadFullKey) {
++        externalStyle = HidNpadStyleTag_NpadFullKey;
++    } else if (styleSet & HidNpadStyleTag_NpadJoyDual) {
++        externalStyle = HidNpadStyleTag_NpadJoyDual;
++    }
++
++    if (externalStyle != 0 && controller.LastExternalRumbleStyle != externalStyle) {
++        hidInitializeVibrationDevices(controller.Handles[1], 2, GetNpadId(portIndex),
++                                      static_cast<HidNpadStyleTag>(externalStyle));
++        controller.LastExternalRumbleStyle = externalStyle;
++    }
++
++    HidVibrationValue vibrationValues[2] = {};
++    for (auto& value : vibrationValues) {
++        value.amp_low = std::clamp(lowFrequencyAmplitude, 0.0f, 1.0f);
++        value.amp_high = std::clamp(highFrequencyAmplitude, 0.0f, 1.0f);
++        value.freq_low = 160.0f;
++        value.freq_high = 320.0f;
++    }
++
++    if (padIsHandheld(&controller.State)) {
++        hidSendVibrationValues(controller.Handles[0], vibrationValues, 2);
++    }
++
++    if (externalStyle != 0) {
++        hidSendVibrationValues(controller.Handles[1], vibrationValues, 2);
++    }
++}
++
++} // namespace Ship
++#endif
+\ No newline at end of file
+diff --git a/src/ship/port/switch/SwitchController.h b/src/ship/port/switch/SwitchController.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..95763559934f744508b03870d629ff261d82dc20
+--- /dev/null
++++ b/src/ship/port/switch/SwitchController.h
+@@ -0,0 +1,35 @@
++#ifdef __SWITCH__
++#pragma once
++
++#include <array>
++#include <cstdint>
++#include <string>
++#include <switch.h>
++
++namespace Ship {
++
++// Small libnx-backed state cache for each logical port used by mapping classes.
++struct NXControllerState {
++    PadState State = {};
++    HidVibrationDeviceHandle Handles[2][2] = {};
++    HidSixAxisSensorHandle Sensors[4] = {};
++    uint64_t LastExternalRumbleStyle = 0;
++    bool Initialized = false;
++};
++
++class SwitchController {
++  public:
++    static SwitchController& GetInstance();
++    bool ReadGyro(uint8_t portIndex, float& pitch, float& yaw, float& roll);
++    void SendRumble(uint8_t portIndex, float lowFrequencyAmplitude, float highFrequencyAmplitude);
++
++  private:
++    SwitchController() = default;
++    bool EnsureInitialized(uint8_t portIndex);
++    HidNpadIdType GetNpadId(uint8_t portIndex) const;
++    bool ReadSixAxisState(uint8_t portIndex, HidSixAxisSensorState& state);
++
++    std::array<NXControllerState, 4> mControllers;
++};
++} // namespace Ship
++#endif
+\ No newline at end of file
+diff --git a/src/ship/port/switch/SwitchImpl.cpp b/src/ship/port/switch/SwitchImpl.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..5aacc1bf6ed543434425501da436489cfc469a6a
+--- /dev/null
++++ b/src/ship/port/switch/SwitchImpl.cpp
+@@ -0,0 +1,287 @@
++#ifdef __SWITCH__
++#include "SwitchImpl.h"
++#include <switch.h>
++#include <SDL2/SDL.h>
++#include "SwitchPerformanceProfiles.h"
++#include "libultraship/bridge/consolevariablebridge.h"
++#include <spdlog/spdlog.h>
++#include "libultraship/bridge/audiobridge.h"
++#include "ship/audio/Audio.h"
++#include "ship/utils/StringHelper.h"
++
++#include <imgui_internal.h>
++
++#define DOCKED_MODE 1
++#define HANDHELD_MODE 0
++
++static AppletHookCookie applet_hook_cookie;
++static bool isRunning = true;
++static bool preInitialized = false;
++static bool postInitialized = false;
++static bool hasFocus = true;
++static bool isShowingVirtualKeyboard = false;
++
++static SwkbdConfig keyboard;
++static char kbBuffer[256] = { 0 };
++
++HidsysUniquePadId uniquePadIds[8];
++
++void DetectAppletMode();
++
++static void on_applet_hook(AppletHookType hook, void* param);
++
++void Ship::Switch::Init(SwitchPhase phase) {
++    switch (phase) {
++        case PreInitPhase:
++            if (preInitialized) {
++                return;
++            }
++            preInitialized = true;
++            DetectAppletMode();
++            socketInitializeDefault();
++#ifdef DEBUG
++            nxlinkStdio();
++#endif
++            break;
++        case PostInitPhase:
++            if (postInitialized) {
++                return;
++            }
++            postInitialized = true;
++            appletInitializeGamePlayRecording();
++            appletSetGamePlayRecordingState(true);
++            hasFocus = appletGetFocusState() == AppletFocusState_InFocus;
++            appletHook(&applet_hook_cookie, on_applet_hook, NULL);
++            appletSetFocusHandlingMode(AppletFocusHandlingMode_NoSuspend);
++            if (!hosversionBefore(8, 0, 0)) {
++                clkrstInitialize();
++            }
++            hidsysInitialize();
++            padConfigureInput(8, HidNpadStyleSet_NpadStandard);
++            s32 total = 0; // unused
++            hidsysGetUniquePadIds(uniquePadIds, 8, &total);
++            break;
++    }
++}
++
++void Ship::Switch::Exit() {
++    if (postInitialized) {
++        postInitialized = false;
++        appletUnhook(&applet_hook_cookie);
++        hidsysExit();
++        if (!hosversionBefore(8, 0, 0)) {
++            clkrstExit();
++        }
++        appletSetGamePlayRecordingState(false);
++    }
++    if (preInitialized) {
++        preInitialized = false;
++        socketExit();
++    }
++}
++
++void Ship::Switch::ImGuiSetupFont(ImFontAtlas* fonts) {
++    plInitialize(PlServiceType_User);
++    static PlFontData stdFontData, extFontData;
++
++    PlFontData fonts_std;
++    PlFontData fonts_ext;
++
++    plGetSharedFontByType(&fonts_std, PlSharedFontType_Standard);
++    plGetSharedFontByType(&fonts_ext, PlSharedFontType_NintendoExt);
++
++    ImFontConfig config;
++    config.FontDataOwnedByAtlas = false;
++
++    strcpy(config.Name, "Nintendo Standard");
++    fonts->AddFontFromMemoryTTF(fonts_std.address, fonts_std.size, 24.0f, &config, fonts->GetGlyphRangesCyrillic());
++
++    strcpy(config.Name, "Nintendo Ext");
++    static const ImWchar ranges[] = {
++        0xE000, 0xE06B, 0xE070, 0xE07E, 0xE080, 0xE099, 0xE0A0, 0xE0BA, 0xE0C0, 0xE0D6, 0xE0E0, 0xE0F5, 0xE100,
++        0xE105, 0xE110, 0xE116, 0xE121, 0xE12C, 0xE130, 0xE13C, 0xE140, 0xE14D, 0xE150, 0xE153, 0,
++    };
++
++    fonts->AddFontFromMemoryTTF(fonts_ext.address, fonts_ext.size, 24.0f, &config, ranges);
++    fonts->Build();
++
++    plExit();
++}
++
++void Ship::Switch::CreateKeyboard() {
++    Result rc = swkbdCreate(&keyboard, 0);
++    if (R_FAILED(rc)) {
++        SPDLOG_ERROR("Failed to create keyboard: {}", rc);
++    } else {
++        swkbdConfigMakePresetDefault(&keyboard);
++    }
++}
++
++void Ship::Switch::ImGuiProcessEvent(bool wantsTextInput) {
++    ImGuiInputTextState* state = ImGui::GetInputTextState(ImGui::GetActiveID());
++    ImGuiIO& io = ImGui::GetIO();
++    if (wantsTextInput) {
++        if (!isShowingVirtualKeyboard) {
++            state->ClearText();
++            isShowingVirtualKeyboard = true;
++            memset(kbBuffer, 0, sizeof(kbBuffer));
++            swkbdShow(&keyboard, kbBuffer, sizeof(kbBuffer));
++            io.SetAppAcceptingEvents(true);
++            io.AddInputCharactersUTF8(kbBuffer);
++        }
++    } else if (isShowingVirtualKeyboard) {
++        isShowingVirtualKeyboard = false;
++    }
++}
++
++bool Ship::Switch::IsRunning() {
++    return isRunning;
++}
++
++void Ship::Switch::GetDisplaySize(int* width, int* height) {
++    switch (appletGetOperationMode()) {
++        case DOCKED_MODE:
++            *width = 1920;
++            *height = 1080;
++            break;
++        case HANDHELD_MODE:
++            *width = 1280;
++            *height = 720;
++            break;
++    }
++}
++
++static int GetConfiguredPerfMode() {
++    return CVarGetInteger(CVAR_SWITCH_PERF_MODE, -1);
++}
++
++static void SetCpuClock(unsigned hz) {
++    if (hosversionBefore(8, 0, 0)) {
++        pcvSetClockRate(PcvModule_CpuBus, hz);
++        return;
++    }
++
++    ClkrstSession session = {};
++    if (R_SUCCEEDED(clkrstOpenSession(&session, PcvModuleId_CpuBus, 3))) {
++        clkrstSetClockRate(&session, hz);
++        clkrstCloseSession(&session);
++    }
++}
++
++void Ship::Switch::ApplyOverclock() {
++    const int perfMode = GetConfiguredPerfMode();
++    if (perfMode >= Ship::MAXIMUM && perfMode <= Ship::POWERSAVINGM3) {
++        SetCpuClock(SWITCH_CPU_SPEEDS_VALUES[perfMode]);
++    }
++}
++
++char* Ship::Switch::GetControllerUUID(int controller) {
++    HidsysUniquePadSerialNumber serial;
++    hidsysGetUniquePadSerialNumber(uniquePadIds[controller], &serial);
++    char* cuid = serial.serial_number;
++    return SDL_strdup(strlen(cuid) >= 14 && cuid[0] == 'X' && cuid[1] == 'C'
++                          ? cuid
++                          : StringHelper::Sprintf("CID%d0000000000", controller).c_str());
++}
++
++static void on_applet_hook(AppletHookType hook, void* param) {
++    /* Exit request */
++    switch (hook) {
++        case AppletHookType_OnExitRequest:
++            isRunning = false;
++            break;
++
++            /* Focus state*/
++        case AppletHookType_OnFocusState: {
++            const bool nowHasFocus = appletGetFocusState() == AppletFocusState_InFocus;
++            if (nowHasFocus == hasFocus) {
++                break;
++            }
++            hasFocus = nowHasFocus;
++
++            if (hasFocus) {
++                Ship::Switch::ApplyOverclock();
++                if (auto audio = AudioGetAudioComponent()) {
++                    audio->SetCurrentAudioBackend(Ship::AudioBackend::SDL);
++                }
++            } else {
++                const int perfMode = GetConfiguredPerfMode();
++                if (perfMode >= Ship::MAXIMUM && perfMode <= Ship::POWERSAVINGM3) {
++                    SetCpuClock(SWITCH_CPU_SPEEDS_VALUES[Ship::STOCK]);
++                }
++            }
++            break;
++        }
++
++        case AppletHookType_OnResume:
++            Ship::Switch::ApplyOverclock();
++            break;
++
++            /* Performance mode */
++        case AppletHookType_OnPerformanceMode:
++            Ship::Switch::ApplyOverclock();
++            break;
++        default:
++            break;
++    }
++}
++
++void Ship::Switch::ShowErrorApplet(const char *format, ...) {
++    ErrorSystemConfig errorConfig = {};
++
++    // Error applet can display up to 2048 bytes
++    char messageBuffer[2048];
++    va_list args;
++    va_start(args, format);
++    vsnprintf(messageBuffer, sizeof(messageBuffer), format, args);
++    va_end(args);
++
++    const Result rc = errorSystemCreate(&errorConfig, messageBuffer, nullptr);
++
++    if (R_SUCCEEDED(rc)) {
++        errorSystemSetResult(&errorConfig, MAKERESULT(400, 1)); // module id, error code
++        errorSystemShow(&errorConfig);
++    }
++}
++
++const char* RandomTexts[] = {
++    "Psst, don't forget to blame Melon",
++    "Potsanity when?",
++    "Why are you acting so random?",
++    "Enough! My ship sails in the morning",
++    "Do you want 2 or 7 of those?",
++    "Lamp oil, rope, bombs you want it, it's yours my friend as long as you have enough rupees",
++    "You can build it yourself",
++    "Descargar para android",
++    "Made with <3 by the Harbour Masters!",
++    "They say that Kenix is not a developer",
++    "Squadala we're off",
++    "They say one once saw an equals not get set equals",
++    "This is the port all true gamers dock at"
++    "Enhancements? Times Savers? Cheats? You want them? They're yours my friend!",
++    "They say you gotta have the BIIIIG salad",
++    "They say Louis stopped working on the imports so he can focus on the exports",
++    "They say ZAPD is good software",
++};
++
++void DetectAppletMode() {
++    AppletType at = appletGetAppletType();
++    if (at == AppletType_Application || at == AppletType_SystemApplication)
++        return;
++
++    Ship::Switch::ShowErrorApplet("You've launched the Ship while in Applet mode.\n"
++                                  "Please relaunch while in full-memory mode.\n"
++                                  "Hold R when opening any game to enter HBMenu.\n\n"
++                                  "%s.",
++                                  RandomTexts[rand() % 25]);
++    exit(1);
++}
++
++void Ship::Switch::ThrowMissingOTR(std::string otrPath) {
++    Ship::Switch::ShowErrorApplet("You've launched the Ship without an OTR/O2R file.\n"
++                                        "Please relaunch making sure %s exists.\n\n"
++                                        "%s.",
++                                        otrPath.c_str(), RandomTexts[rand() % 25]);
++    exit(2);
++}
++#endif
+diff --git a/src/ship/port/switch/SwitchImpl.h b/src/ship/port/switch/SwitchImpl.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..28cf1d07af373c3d76978c440a703c61aca31a10
+--- /dev/null
++++ b/src/ship/port/switch/SwitchImpl.h
+@@ -0,0 +1,32 @@
++#pragma once
++
++#include <cstdint>
++#include <string>
++
++#ifndef IMGUI_DEFINE_MATH_OPERATORS
++#define IMGUI_DEFINE_MATH_OPERATORS
++#endif
++#include <imgui.h>
++#include "SwitchPerformanceProfiles.h"
++
++namespace Ship {
++enum SwitchProfiles { MAXIMUM, HIGH, BOOST, STOCK, POWERSAVINGM1, POWERSAVINGM2, POWERSAVINGM3 };
++
++enum SwitchPhase { PreInitPhase, PostInitPhase };
++
++class Switch {
++  public:
++    static void Init(SwitchPhase phase);
++    static void Exit();
++    static void ImGuiSetupFont(ImFontAtlas* fonts);
++    static void ImGuiProcessEvent(bool wantsTextInput);
++    static void CreateKeyboard();
++    static void ShowKeyboard();
++    static bool IsRunning();
++    static void GetDisplaySize(int* width, int* height);
++    static void ApplyOverclock();
++    static void ShowErrorApplet(const char* format, ...);
++    static void ThrowMissingOTR(std::string otrPath);
++    static char* GetControllerUUID(int controller);
++};
++}; // namespace Ship
+\ No newline at end of file
+diff --git a/src/ship/port/switch/SwitchPerformanceProfiles.h b/src/ship/port/switch/SwitchPerformanceProfiles.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..44ec3c8416e16ef4207e730eac17c4398e6c5d4d
+--- /dev/null
++++ b/src/ship/port/switch/SwitchPerformanceProfiles.h
+@@ -0,0 +1,9 @@
++#pragma once
++
++static const char* SWITCH_CPU_PROFILES[] = {
++    "Maximum Performance", "High Performance",   "Boost Performance",  "Stock Performance",
++    "Powersaving Mode 1",  "Powersaving Mode 2", "Powersaving Mode 3",
++};
++
++static unsigned SWITCH_CPU_SPEEDS_VALUES[] = { 1785000000, 1581000000, 1224000000, 1020000000,
++                                               918000000,  816000000,  714000000 };
+\ No newline at end of file
+diff --git a/src/ship/window/gui/Gui.cpp b/src/ship/window/gui/Gui.cpp
+index 36dfdd5c1bb9e958b2fd372a44bec7c01fc27dbd..eb2ffb2a28db6a303fe0b922d8f6b93be193344f 100644
+--- a/src/ship/window/gui/Gui.cpp
++++ b/src/ship/window/gui/Gui.cpp
+@@ -21,6 +21,10 @@
+ #include "ship/window/gui/resource/GuiTextureFactory.h"
+ #include "ship/window/gui/resource/GuiTexture.h"
+ 
++#ifdef __SWITCH__
++#include "ship/port/switch/SwitchImpl.h"
++#endif
++
+ namespace Ship {
+ #define TOGGLE_BTN ImGuiKey_F1
+ #define TOGGLE_PAD_BTN ImGuiKey_GamepadBack
+@@ -120,6 +124,11 @@ void Gui::OnInit(const nlohmann::json& initArgs) {
+     mImGuiIo->Fonts->AddFontFromMemoryCompressedBase85TTF(fontawesome_compressed_data_base85, iconFontSize,
+                                                           &iconsConfig, sIconsRanges);
+ 
++#ifdef __SWITCH__
++    Ship::Switch::CreateKeyboard();
++    Ship::Switch::ImGuiSetupFont(mImGuiIo->Fonts);
++#endif
++
+ #if defined(__ANDROID__)
+     // Scale everything by 2 for Android
+     ImGui::GetStyle().ScaleAllSizes(2.0f);
+@@ -155,7 +164,13 @@ void Gui::OnInit(const nlohmann::json& initArgs) {
+         static_cast<uint32_t>(RESOURCE_TYPE_GUI_TEXTURE), 0);
+ 
+     ImGuiWMInit();
++#ifdef __SWITCH__
++    ImGui::GetStyle().ScaleAllSizes(2);
++#endif
+     ImGuiBackendInit();
++#ifdef __SWITCH__
++    Ship::Switch::ApplyOverclock();
++#endif
+ }
+ 
+ void Gui::ImGuiWMInit() {
+diff --git a/src/ship/window/gui/StatsWindow.cpp b/src/ship/window/gui/StatsWindow.cpp
+index 32150cf67a3a457ab599c818b351ca1b8077a769..4154756fdfaea6be1f15b92be8bd00535af78ab6 100644
+--- a/src/ship/window/gui/StatsWindow.cpp
++++ b/src/ship/window/gui/StatsWindow.cpp
+@@ -22,6 +22,8 @@ void StatsWindow::DrawElement() {
+     ImGui::Text("Platform: iOS");
+ #elif defined(__APPLE__)
+     ImGui::Text("Platform: macOS");
++#elif defined(__SWITCH__)
++    ImGui::Text("Platform: Nintendo Switch");
+ #elif defined(__linux__)
+     ImGui::Text("Platform: Linux");
+ #elif defined(__OpenBSD__)

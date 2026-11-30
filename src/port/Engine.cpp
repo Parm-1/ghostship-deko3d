@@ -838,12 +838,12 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
 #endif
     PromptSteps promptStep = PS_FILE_CHECK;
     std::atomic<bool> extracting = false;
+    bool showRomPicker = false;
 #if !defined(__SWITCH__) && !defined(__WIIU__)
     // Multiple supported ROM versions detected: (full path, version name). When more
     // than one is present the user picks exactly one, since all versions produce the
     // single sm64.o2r and generating several would just overwrite it.
     std::vector<std::pair<std::string, std::string>> romChoices;
-    bool showRomPicker = false;
     std::atomic<size_t> extractCount{ 0 }, totalExtract{ 0 };
 #endif
     std::atomic<size_t> compileCount{ 0 };
