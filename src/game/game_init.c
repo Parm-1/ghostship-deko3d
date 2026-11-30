@@ -1,3 +1,6 @@
+#ifdef GHOSTSHIP_SWITCH_TRACE
+#include "port/SwitchTrace.h"
+#endif
 #include <libultraship.h>
 
 #include "sm64.h"
@@ -777,6 +780,9 @@ void thread5_iteration(void){
         CALL_EVENT(GameReset);
         game_reboot();
     }
+#ifdef GHOSTSHIP_SWITCH_TRACE
+    SwitchTraceLogicBegin();
+#endif
     FrameInterpolation_StartRecord();
     profiler_log_thread5_time(THREAD5_START);
 
@@ -798,14 +804,23 @@ void thread5_iteration(void){
     if (CVarGetInteger("gFrameAdvance", 0) == 1) {
         bool shouldTick = CVarGetInteger("gFrameAdvanceTick", 0);
         if (shouldTick) {
+#ifdef GHOSTSHIP_SWITCH_TRACE
+            SwitchTraceLogicTick();
+#endif
             addr = level_script_execute(addr);
             CVarSetInteger("gFrameAdvanceTick", 0);
         }
     } else {
+#ifdef GHOSTSHIP_SWITCH_TRACE
+        SwitchTraceLogicTick();
+#endif
         addr = level_script_execute(addr);
     }
 
     CALL_EVENT(GameLoopTick);
+#ifdef GHOSTSHIP_SWITCH_TRACE
+    SwitchTraceLogicEnd();
+#endif
     display_and_vsync();
 
     // when debug info is enabled, print the "BUF %d" information.

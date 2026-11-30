@@ -2,6 +2,9 @@
 
 #include <fast/interpreter.h>
 #include "Engine.h"
+#ifdef GHOSTSHIP_SWITCH_TRACE
+#include "SwitchTrace.h"
+#endif
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #endif
@@ -34,7 +37,14 @@ extern "C" void exec_display_list(SPTask* spTask) {
 
 void push_frame() {
     GameEngine::StartAudioFrame();
+#ifdef GHOSTSHIP_SWITCH_TRACE
+    {
+        const SwitchTraceSpan wait("audio_wait_begin", "audio_wait_end");
+        GameEngine::EndAudioFrame();
+    }
+#else
     GameEngine::EndAudioFrame();
+#endif
     GameEngine::Instance->StartFrame();
     thread5_iteration();
 #ifdef __EMSCRIPTEN__
@@ -77,7 +87,13 @@ int main(int argc, char* argv[]) {
     WebCache_Mount("/storage");
     WebCache_Load();
 #endif
+#ifdef GHOSTSHIP_SWITCH_TRACE
+    SwitchTraceStart();
+#endif
     GameEngine::Create(argc, argv);
+#ifdef GHOSTSHIP_SWITCH_TRACE
+    SwitchTraceStartClockSampling();
+#endif
     alloc_pool();
     audio_init();
     sound_init();
@@ -85,6 +101,9 @@ int main(int argc, char* argv[]) {
     while (WindowIsRunning()) {
         push_frame();
     }
+#ifdef GHOSTSHIP_SWITCH_TRACE
+    SwitchTraceStop();
+#endif
     GameEngine::Instance->Destroy();
 #ifdef __EMSCRIPTEN__
     // Destroy() wrote the config; the periodic sync in push_frame() has stopped, so push it to

@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -lt 1 || $# -gt 2 || -z $1 ]]; then
-    echo "Usage: $0 <new libultraship directory> [opengl|deko3d]" >&2
+if [[ $# -lt 1 || $# -gt 3 || -z $1 ]]; then
+    echo "Usage: $0 <new libultraship directory> [opengl|deko3d] [trace]" >&2
     exit 2
 fi
 
 mode=${2:-deko3d}
 if [[ $mode != opengl && $mode != deko3d ]]; then
     echo "Unknown Switch backend: $mode" >&2
+    exit 2
+fi
+
+if [[ $# == 3 && $3 != trace ]]; then
+    echo "Unknown Switch build overlay: $3" >&2
     exit 2
 fi
 
@@ -39,6 +44,10 @@ if [[ $mode == deko3d ]]; then
         include/fast/backends/gfx_deko3d.h \
         src/fast/backends/gfx_deko3d.cpp
     git -C "$staging" apply --index "$patch"
+fi
+if [[ ${3:-} == trace ]]; then
+    git -C "$staging" apply --index "$recipe_dir/libultraship-switch-trace.patch"
+    git -C "$staging" apply --index "$recipe_dir/libultraship-$mode-trace.patch"
 fi
 git -C "$staging" diff --exit-code
 

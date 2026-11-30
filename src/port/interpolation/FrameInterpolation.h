@@ -13,6 +13,9 @@ union Gfx;
 struct FrameInterpolationResult {
     std::unordered_map<Mtx*, MtxF> mtx;
     std::unordered_map<Gfx*, Gfx*> dl;
+#ifdef GHOSTSHIP_SWITCH_TRACE
+    bool isKeyFrame = false;
+#endif
 };
 
 FrameInterpolationResult FrameInterpolation_Interpolate(float step);

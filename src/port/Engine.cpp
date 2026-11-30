@@ -1,4 +1,7 @@
 #include "Engine.h"
+#ifdef GHOSTSHIP_SWITCH_TRACE
+#include "SwitchTrace.h"
+#endif
 #include <ship/window/gui/IconsFontAwesome4.h>
 #include "ModAudio.h"
 #include "ShipCompat.h"
@@ -1924,6 +1927,9 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<FrameInterpolation
 
     interpreter->mInterpolationIndex = 0;
     for (const auto& r : replacements) {
+#ifdef GHOSTSHIP_SWITCH_TRACE
+        SwitchTraceSetKeyFrame(r.isKeyFrame);
+#endif
         wnd->DrawAndRunGraphicsCommands(Commands, r.mtx, r.dl);
         interpreter->mInterpolationIndex++;
     }
@@ -1963,9 +1969,15 @@ void GameEngine::ProcessGfxCommands(Gfx* commands) {
     while (time + original_fps <= next_original_frame) {
         time += original_fps;
         if (time != next_original_frame) {
+#ifdef GHOSTSHIP_SWITCH_TRACE
+            const SwitchTraceSpan interpolating("interp_begin", "interp_end", time, next_original_frame);
+#endif
             mtx_replacements.push_back(FrameInterpolation_Interpolate((float)time / next_original_frame));
         } else {
             mtx_replacements.emplace_back(); // No interpolation for key frames
+#ifdef GHOSTSHIP_SWITCH_TRACE
+            mtx_replacements.back().isKeyFrame = true;
+#endif
         }
     }
 

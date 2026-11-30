@@ -1,0 +1,92 @@
+diff --git a/src/fast/backends/gfx_opengl.cpp b/src/fast/backends/gfx_opengl.cpp
+index f542f2490c264fcd0d74a87bb695243ac62e1d84..b452788b0989571a174f2e29371e9fc8d97c1fe7 100644
+--- a/src/fast/backends/gfx_opengl.cpp
++++ b/src/fast/backends/gfx_opengl.cpp
+@@ -20,6 +20,9 @@
+ #endif
+ 
+ #include "fast/backends/gfx_opengl.h"
++#ifdef GHOSTSHIP_SWITCH_TRACE
++#include "fast/switch_trace.h"
++#endif
+ #include "ship/window/gui/Gui.h"
+ #include <prism/processor.h>
+ #include <fstream>
+@@ -636,9 +639,25 @@ ShaderProgram* GfxRenderingAPIOGL::CreateAndLoadNewShader(uint64_t shader_id0, u
+     const auto fs_buf = BuildFsShader(cc_features);
+     const auto vs_buf = BuildVsShader(cc_features);
+     const uint64_t cacheKey = ShaderDiskCache::Hash({ mDriverIdentity, vs_buf, fs_buf });
++#ifdef GHOSTSHIP_SWITCH_TRACE
++    SwitchTraceEvent("shader_cache_begin", cacheKey, 0, 0);
++#endif
+     GLuint shader_program = LoadProgramBinary(cacheKey);
++#ifdef GHOSTSHIP_SWITCH_TRACE
++    const uint64_t cacheStatus = !mProgramBinaries ? 2 : shader_program != 0 ? 1 : 0;
++    SwitchTraceEvent("shader_cache_end", cacheKey, 0, cacheStatus);
++    SwitchTraceEvent(cacheStatus == 2 ? "shader_unavailable" : cacheStatus == 1 ? "shader_hit" : "shader_miss",
++                     cacheKey, 0, 0);
++#endif
+     if (shader_program == 0) {
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        SwitchTraceEvent("shader_compile_begin", cacheKey, 0, 0);
++#endif
+         shader_program = CompileProgram(vs_buf, fs_buf, shader_id0, shader_id1);
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        SwitchTraceEvent("shader_compile_end", cacheKey, 0, shader_program != 0);
++        const SwitchTraceSpan store("shader_store_begin", "shader_store_end", cacheKey, 0);
++#endif
+         StoreProgramBinary(cacheKey, shader_program);
+     }
+ 
+@@ -1055,6 +1074,9 @@ void GfxRenderingAPIOGL::StartFrame() {
+ }
+ 
+ void GfxRenderingAPIOGL::EndFrame() {
++#ifdef GHOSTSHIP_SWITCH_TRACE
++    const SwitchTraceSpan submit("submit_begin", "submit_end");
++#endif
+     glFlush();
+ }
+ 
+diff --git a/src/fast/backends/gfx_sdl2.cpp b/src/fast/backends/gfx_sdl2.cpp
+index e6812f1882397a668d69816d4cd559adb571337d..d7129e1f9ad9f42188a9a67736e6edf68eb17288 100644
+--- a/src/fast/backends/gfx_sdl2.cpp
++++ b/src/fast/backends/gfx_sdl2.cpp
+@@ -12,6 +12,9 @@
+ #include "ship/controller/controldeck/ControlDeck.h"
+ #include "ship/window/FileDrop.h"
+ #include "fast/backends/gfx_sdl.h"
++#ifdef GHOSTSHIP_SWITCH_TRACE
++#include "fast/switch_trace.h"
++#endif
+ #include "fast/backends/gfx_sdl_scancodes.h"
+ 
+ #ifdef __OpenBSD__
+@@ -496,6 +499,9 @@ void GfxWindowBackendSDL2::GetDimensions(uint32_t* width, uint32_t* height, int3
+     SDL_GetWindowSize(mWnd, static_cast<int*>((void*)width), static_cast<int*>((void*)height));
+ #else
+     SDL_GL_GetDrawableSize(mWnd, static_cast<int*>((void*)width), static_cast<int*>((void*)height));
++#ifdef GHOSTSHIP_SWITCH_TRACE
++    SwitchTraceOutput(*width, *height);
++#endif
+ #endif
+     SDL_GetWindowPosition(mWnd, static_cast<int*>(posX), static_cast<int*>(posY));
+ }
+@@ -749,8 +755,17 @@ void GfxWindowBackendSDL2::SwapBuffersBegin() {
+         }
+     }
+ 
++#ifdef GHOSTSHIP_SWITCH_TRACE
++    {
++        const SwitchTraceSpan pacing("pacing_begin", "pacing_end");
++        SyncFramerateWithTime();
++    }
++    const SwitchTraceSpan present("present_begin", "present_end");
++    SDL_GL_SwapWindow(mWnd);
++#else
+     SyncFramerateWithTime();
+     SDL_GL_SwapWindow(mWnd);
++#endif
+ }
+ 
+ void GfxWindowBackendSDL2::SwapBuffersEnd() {

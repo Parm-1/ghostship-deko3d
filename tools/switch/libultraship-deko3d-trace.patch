@@ -1,0 +1,227 @@
+diff --git a/src/fast/backends/gfx_deko3d.cpp b/src/fast/backends/gfx_deko3d.cpp
+index 584273ddbc8547825cabdb39e461c34f1acbe56d..b73cb799f6ae1c7a07bfe3af11ea2eb7f9ec01c3 100644
+--- a/src/fast/backends/gfx_deko3d.cpp
++++ b/src/fast/backends/gfx_deko3d.cpp
+@@ -9,6 +9,9 @@
+ //   6. the GfxRenderingAPI entry points, forwarding to Impl
+ #ifdef GHOSTSHIP_SWITCH_DEKO3D
+ #include "fast/backends/gfx_deko3d.h"
++#ifdef GHOSTSHIP_SWITCH_TRACE
++#include "fast/switch_trace.h"
++#endif
+ 
+ #include <algorithm>
+ #include <condition_variable>
+@@ -435,16 +438,28 @@ class ShaderCompiler {
+         snprintf(name, sizeof(name), "%016llx.dksh", (unsigned long long)key);
+         const std::string path = mCacheDir + "/" + name;
+ 
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        const uint64_t traceStage = stage == uam::Stage::Vertex ? 1 : 2;
++        SwitchTraceEvent("shader_cache_begin", key, traceStage, 0);
++#endif
+         {
+             std::ifstream f(path, std::ios::binary);
+             if (f) {
+                 std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                 if (data.size() > 24 && memcmp(data.data(), "DKSH", 4) == 0) {
++#ifdef GHOSTSHIP_SWITCH_TRACE
++                    SwitchTraceEvent("shader_cache_end", key, traceStage, 1);
++                    SwitchTraceEvent("shader_hit", key, traceStage, data.size());
++#endif
+                     return data;
+                 }
+             }
+         }
+ 
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        SwitchTraceEvent("shader_cache_end", key, traceStage, 0);
++        SwitchTraceEvent("shader_miss", key, traceStage, 0);
++#endif
+         if (!mStarted) {
+             return {};
+         }
+@@ -452,13 +467,26 @@ class ShaderCompiler {
+         mJobStage = stage;
+         mJobSource = &glsl;
+         mJob = Job::Queued;
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        SwitchTraceEvent("shader_wait_begin", key, traceStage, 0);
++#endif
+         mCv.notify_all();
+         mCv.wait(lock, [this] { return mJob == Job::Done; });
+         std::vector<uint8_t> result = std::move(mJobResult);
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        if (SwitchTraceEnabled()) {
++            SwitchTraceEventAt("shader_compile_begin", SwitchTraceNsFromTick(mJobStart), key, traceStage, 0);
++            SwitchTraceEventAt("shader_compile_end", SwitchTraceNsFromTick(mJobEnd), key, traceStage, !result.empty());
++            SwitchTraceEvent("shader_wait_end", key, traceStage, 0);
++        }
++#endif
+         mJob = Job::Idle;
+         lock.unlock();
+ 
+         if (!result.empty()) {
++#ifdef GHOSTSHIP_SWITCH_TRACE
++            const SwitchTraceSpan store("shader_store_begin", "shader_store_end", key, traceStage);
++#endif
+             std::ofstream f(path, std::ios::binary | std::ios::trunc);
+             f.write(reinterpret_cast<const char*>(result.data()), result.size());
+         }
+@@ -487,7 +515,8 @@ class ShaderCompiler {
+ 
+             const uint64_t t0 = armGetSystemTick();
+             uam::Result r = uam::compile(stage, src->c_str());
+-            const double ms = armTicksToNs(armGetSystemTick() - t0) / 1e6;
++            const uint64_t t1 = armGetSystemTick();
++            const double ms = armTicksToNs(t1 - t0) / 1e6;
+             if (!r.ok) {
+                 SPDLOG_ERROR("deko3d: shader compile failed ({} ms):\n{}\n--- source ---\n{}", ms, r.log, *src);
+             } else {
+@@ -499,6 +528,10 @@ class ShaderCompiler {
+             }
+ 
+             lock.lock();
++#ifdef GHOSTSHIP_SWITCH_TRACE
++            mJobStart = t0;
++            mJobEnd = t1;
++#endif
+             mJobResult = r.ok ? std::move(r.dksh) : std::vector<uint8_t>();
+             mJob = Job::Done;
+             mCv.notify_all();
+@@ -517,6 +550,10 @@ class ShaderCompiler {
+     uam::Stage mJobStage = uam::Stage::Vertex;
+     const std::string* mJobSource = nullptr;
+     std::vector<uint8_t> mJobResult;
++#ifdef GHOSTSHIP_SWITCH_TRACE
++    uint64_t mJobStart = 0;
++    uint64_t mJobEnd = 0;
++#endif
+ };
+ 
+ struct DkshHeader {
+@@ -930,7 +967,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+         if (!swapchain) {
+             return;
+         }
+-        dkQueueWaitIdle(queue);
++        WaitQueueIdle(1);
+         dkSwapchainDestroy(swapchain);
+         swapchain = nullptr;
+         for (uint32_t i = 0; i < kSwapchainImages; i++) {
+@@ -1031,6 +1068,9 @@ struct GfxRenderingAPIDeko3d::Impl {
+         const uint32_t slotIdx = frameIndex % kFramesInFlight;
+         cur = &slots[slotIdx];
+         if (cur->submitted) {
++#ifdef GHOSTSHIP_SWITCH_TRACE
++            const SwitchTraceSpan fence("fence_begin", "fence_end", slotIdx, 0);
++#endif
+             dkFenceWait(&cur->fence, -1);
+             cur->submitted = false;
+         }
+@@ -1046,7 +1086,14 @@ struct GfxRenderingAPIDeko3d::Impl {
+ 
+         CheckQueue("acquire");
+         DKTRACE("acquire (frame %u)", frameIndex);
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        SwitchTraceEvent("acquire_begin", 0, 0, 0);
++#endif
+         swapSlot = dkQueueAcquireImage(queue, swapchain);
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        SwitchTraceEvent("acquire_end", swapSlot, 0, 0);
++        SwitchTraceOutput(swapWidth, swapHeight);
++#endif
+         DKTRACE("acquired slot %d", swapSlot);
+         fbs[0].color = swapImages[swapSlot];
+         fbs[0].hasColor = true;
+@@ -1083,8 +1130,19 @@ struct GfxRenderingAPIDeko3d::Impl {
+         CheckQueue("submit");
+         DKTRACE("submit + present");
+         DkCmdList list = dkCmdBufFinishList(cmdbuf);
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        SwitchTraceEvent("submit_begin", 0, 0, 0);
++#endif
+         dkQueueSubmitCommands(queue, list);
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        SwitchTraceEvent("submit_end", 0, 0, 0);
++        SwitchTraceEvent("present_begin", swapSlot, 0, 0);
++#endif
+         dkQueuePresentImage(queue, swapchain, swapSlot);
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        SwitchTraceEvent("present_end", swapSlot, 0, 0);
++        const SwitchTraceSpan flush("queue_flush_begin", "queue_flush_end");
++#endif
+         dkQueueSignalFence(queue, &cur->fence, true);
+         dkQueueFlush(queue);
+         cur->submitted = true;
+@@ -1106,7 +1164,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+         DkCmdList list = dkCmdBufFinishList(cmdbuf);
+         dkQueueSubmitCommands(queue, list);
+         dkQueueFlush(queue);
+-        dkQueueWaitIdle(queue);
++        WaitQueueIdle(2);
+         cur->upload.offset = 0;
+         BeginCommands();
+     }
+@@ -1123,6 +1181,9 @@ struct GfxRenderingAPIDeko3d::Impl {
+         FrameSlot* s = cur ? cur : &slots[frameIndex % kFramesInFlight];
+         if (s->submitted) {
+             // Immediate readback can borrow this slot's overflow command blocks.
++#ifdef GHOSTSHIP_SWITCH_TRACE
++            const SwitchTraceSpan fence("fence_begin", "fence_end", s - slots, 1);
++#endif
+             dkFenceWait(&s->fence, -1);
+             s->submitted = false;
+         }
+@@ -1143,10 +1204,17 @@ struct GfxRenderingAPIDeko3d::Impl {
+         DkCmdList list = dkCmdBufFinishList(cmdbuf);
+         dkQueueSubmitCommands(queue, list);
+         dkQueueFlush(queue);
+-        dkQueueWaitIdle(queue);
++        WaitQueueIdle(3);
+         phase = FramePhase::Idle;
+     }
+ 
++    void WaitQueueIdle([[maybe_unused]] uint64_t reason) {
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        const SwitchTraceSpan idle("queue_idle_begin", "queue_idle_end", reason);
++#endif
++        dkQueueWaitIdle(queue);
++    }
++
+     uint32_t UploadAlloc(uint32_t size, uint32_t align, uint8_t** cpuOut, DkGpuAddr* gpuOut) {
+         uint32_t off = cur->upload.Alloc(size, align);
+         if (off == UINT32_MAX) {
+@@ -1245,7 +1313,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+         } else {
+             // Between frames the draws that sampled it are in the frame just submitted, and a
+             // barrier cannot be recorded: wait for the GPU instead (rare: a framebuffer resize).
+-            dkQueueWaitIdle(queue);
++            WaitQueueIdle(4);
+             barrierEpoch++;
+         }
+     }
+diff --git a/src/fast/backends/gfx_sdl2.cpp b/src/fast/backends/gfx_sdl2.cpp
+index 35b35036f1e25fd17b455a09a8a5adceca10f686..3f01654192b012634d265da0d56496226b356265 100644
+--- a/src/fast/backends/gfx_sdl2.cpp
++++ b/src/fast/backends/gfx_sdl2.cpp
+@@ -12,6 +12,9 @@
+ #include "ship/controller/controldeck/ControlDeck.h"
+ #include "ship/window/FileDrop.h"
+ #include "fast/backends/gfx_sdl.h"
++#ifdef GHOSTSHIP_SWITCH_TRACE
++#include "fast/switch_trace.h"
++#endif
+ #include "fast/backends/gfx_sdl_scancodes.h"
+ 
+ #ifdef __OpenBSD__
+@@ -803,6 +806,9 @@ void GfxWindowBackendSDL2::SwapBuffersBegin() {
+     // Swapchain acquire already applies backpressure at the display rate.
+     // Apply a software limiter only for manually selected slower rates or vsync off.
+     if (!nextVsyncEnabled || mTargetFps < refreshRate) {
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        const SwitchTraceSpan pacing("pacing_begin", "pacing_end");
++#endif
+         SyncFramerateWithTime();
+     }
+ #else

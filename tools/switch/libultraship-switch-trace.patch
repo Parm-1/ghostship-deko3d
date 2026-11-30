@@ -1,0 +1,102 @@
+diff --git a/include/fast/switch_trace.h b/include/fast/switch_trace.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1557f6d1089189822677de435d1682f2e398af50
+--- /dev/null
++++ b/include/fast/switch_trace.h
+@@ -0,0 +1,4 @@
++#pragma once
++#ifdef GHOSTSHIP_SWITCH_TRACE
++#include "port/SwitchTrace.h"
++#endif
+diff --git a/src/fast/Fast3dWindow.cpp b/src/fast/Fast3dWindow.cpp
+index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..2fa59ccbb256c0d79d6ea6a75a302800fc11c68e 100644
+--- a/src/fast/Fast3dWindow.cpp
++++ b/src/fast/Fast3dWindow.cpp
+@@ -10,6 +10,9 @@
+ #include "ship/window/FileDrop.h"
+ #include "ship/resource/ResourceManager.h"
+ #include "fast/interpreter.h"
++#ifdef GHOSTSHIP_SWITCH_TRACE
++#include "fast/switch_trace.h"
++#endif
+ #include "fast/backends/gfx_sdl.h"
+ #include "fast/backends/gfx_dxgi.h"
+ #include "fast/backends/gfx_uwp.h"
+@@ -270,6 +273,10 @@ bool Fast3dWindow::DrawAndRunGraphicsCommands(Gfx* commands, const std::unordere
+                                               const std::unordered_map<Gfx*, Gfx*>& dlReplacements) {
+     // Skip dropped frames
+     if (!IsFrameReady()) {
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        SwitchTraceEvent("frame_skip", 1, 0, 0);
++        SwitchTraceFrameEnd();
++#endif
+         return false;
+     }
+ 
+@@ -279,10 +286,17 @@ bool Fast3dWindow::DrawAndRunGraphicsCommands(Gfx* commands, const std::unordere
+     // looks like the game lagging in the background. Game logic has already run for
+     // this tick; we just don't draw. Yield briefly so the loop doesn't busy-spin.
+     if (!mWindowManagerApi->IsWindowVisible()) {
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        SwitchTraceEvent("frame_skip", 2, 0, 0);
++        SwitchTraceFrameEnd();
++#endif
+         std::this_thread::sleep_for(std::chrono::milliseconds(8));
+         return false;
+     }
+ 
++#ifdef GHOSTSHIP_SWITCH_TRACE
++    SwitchTraceFrameBegin();
++#endif
+     auto gui = GetGui();
+     // Setup mouse state manager
+     GetMouseStateManager()->StartFrame();
+@@ -291,11 +305,22 @@ bool Fast3dWindow::DrawAndRunGraphicsCommands(Gfx* commands, const std::unordere
+     // Setup game framebuffers to match available window space
+     mInterpreter->StartFrame();
+     // Execute the games gfx commands
++#ifdef GHOSTSHIP_SWITCH_TRACE
++    {
++        const SwitchTraceSpan fast3d("fast3d_begin", "fast3d_end");
++        mInterpreter->Run(commands, mtxReplacements, dlReplacements);
++    }
++    SwitchTraceMarker();
++#else
+     mInterpreter->Run(commands, mtxReplacements, dlReplacements);
++#endif
+     // Renders the game frame buffer to the final window and finishes the GUI
+     gui->EndDraw();
+     // Finalize swap buffers
+     mInterpreter->EndFrame();
++#ifdef GHOSTSHIP_SWITCH_TRACE
++    SwitchTraceFrameEnd();
++#endif
+ 
+     return true;
+ }
+diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
+index 09fd797146b6565ecc8223c082256f5cf19ff030..9a1ceed3bef8891b2d40c3de248bdfed040f6687 100644
+--- a/src/fast/interpreter.cpp
++++ b/src/fast/interpreter.cpp
+@@ -7,6 +7,9 @@
+ #include <stdbool.h>
+ #include <assert.h>
+ #include <stdio.h>
++#ifdef GHOSTSHIP_SWITCH_TRACE
++#include "fast/switch_trace.h"
++#endif
+ 
+ #include <any>
+ #include <map>
+@@ -6609,6 +6612,11 @@ void Interpreter::StartFrame() {
+         mRendersToFb = false;
+     }
+ 
++#ifdef GHOSTSHIP_SWITCH_TRACE
++    SwitchTraceInternal(mRendersToFb ? mCurDimensions.width : mGfxCurrentWindowDimensions.width,
++                        mRendersToFb ? mCurDimensions.height : mGfxCurrentWindowDimensions.height);
++    SwitchTraceViewport(mGameWindowViewport.width, mGameWindowViewport.height);
++#endif
+     mFbActive = false;
+ }
+ 
