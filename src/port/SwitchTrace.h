@@ -10,6 +10,7 @@ extern "C" {
 int SwitchTraceEnabled(void);
 void SwitchTraceStart(void);
 void SwitchTraceStartClockSampling(void);
+void SwitchTracePollStart(void);
 void SwitchTraceStop(void);
 void SwitchTraceLogicBegin(void);
 void SwitchTraceLogicTick(void);

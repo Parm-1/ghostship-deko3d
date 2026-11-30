@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <charconv>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -19,6 +21,7 @@ namespace {
 
 constexpr size_t EventCapacity = 524288;
 constexpr size_t ClockCapacity = 1800;
+constexpr uint32_t MaximumDelaySeconds = 3600;
 constexpr char RequestFile[] = "switch-trace.on";
 constexpr char OutputFile[] = "switch-trace.csv";
 
@@ -45,6 +48,9 @@ std::vector<Event> clockEvents;
 size_t droppedEvents = 0;
 size_t droppedClockEvents = 0;
 uint64_t startTick = 0;
+uint64_t requestTick = 0;
+uint64_t startAfterTick = 0;
+uint32_t delaySeconds = 0;
 uint64_t logicStart = 0;
 uint32_t lastFrame = 0;
 uint32_t frame = 0;
@@ -186,9 +192,30 @@ void SwitchTraceEvent(const char* name, uint64_t arg0, uint64_t arg1, uint64_t a
 }
 
 void SwitchTraceStart() {
-    if (access(RequestFile, F_OK) != 0) {
+    FILE* request = std::fopen(RequestFile, "r");
+    if (request == nullptr) {
         return;
     }
+
+    std::array<char, 64> requestText{};
+    const size_t length = std::fread(requestText.data(), 1, requestText.size(), request);
+    const bool readFailed = std::ferror(request) != 0;
+    std::fclose(request);
+    const char* first = requestText.data();
+    const char* last = first + length;
+    while (first != last && std::isspace(static_cast<unsigned char>(*first))) {
+        ++first;
+    }
+    while (first != last && std::isspace(static_cast<unsigned char>(last[-1]))) {
+        --last;
+    }
+    const auto parsed = std::from_chars(first, last, delaySeconds);
+    if (readFailed || length == requestText.size() ||
+        (first != last && (parsed.ec != std::errc{} || parsed.ptr != last || delaySeconds > MaximumDelaySeconds))) {
+        std::fputs("Switch trace disabled: switch-trace.on expects empty content or 0 to 3600 seconds.\n", stderr);
+        return;
+    }
+
     if (access(OutputFile, F_OK) == 0) {
         std::fputs("Switch trace disabled: move the existing switch-trace.csv before capturing again.\n", stderr);
         return;
@@ -200,16 +227,37 @@ void SwitchTraceStart() {
         std::fputs("Switch trace disabled: could not reserve capture memory.\n", stderr);
         return;
     }
+
+    requestTick = armGetSystemTick();
+    startAfterTick = requestTick + armNsToTicks(static_cast<uint64_t>(delaySeconds) * UINT64_C(1000000000));
+    if (delaySeconds == 0) {
+        SwitchTracePollStart();
+    }
+}
+
+void SwitchTracePollStart() {
+    if (startAfterTick == 0) {
+        return;
+    }
+    const uint64_t current = armGetSystemTick();
+    if (current < startAfterTick) {
+        return;
+    }
+    startAfterTick = 0;
     // Keep the captured marker IDs distinct from a previous run and leave
     // ample 32-bit space beyond the bounded event buffer.
     lastFrame = static_cast<uint32_t>(randomGet64() & UINT64_C(0x3fffffff));
     startTick = armGetSystemTick();
     enabled = true;
     SwitchTraceEvent("trace_start", 1, EventCapacity, armGetSystemTickFreq());
+    if (delaySeconds != 0) {
+        SwitchTraceEvent("warmup", delaySeconds, armTicksToNs(startTick - requestTick), 0);
+        SwitchTraceStartClockSampling();
+    }
 }
 
 void SwitchTraceStartClockSampling() {
-    if (!enabled) {
+    if (!enabled || clockStarted) {
         return;
     }
     constexpr size_t StackSize = 0x8000;

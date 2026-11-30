@@ -36,6 +36,9 @@ extern "C" void exec_display_list(SPTask* spTask) {
 }
 
 void push_frame() {
+#ifdef GHOSTSHIP_SWITCH_TRACE
+    SwitchTracePollStart();
+#endif
     GameEngine::StartAudioFrame();
 #ifdef GHOSTSHIP_SWITCH_TRACE
     {
