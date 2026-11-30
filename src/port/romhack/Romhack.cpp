@@ -112,7 +112,9 @@ std::optional<std::string> UnpackRecipe(const std::string& package) {
     return dir.generic_string();
 }
 
+#ifdef ROMHACK_HAS_CONFIG
 static void AddSupported(const YAML::Node& config, std::vector<Supported>& hacks, const std::string& package);
+#endif
 
 std::vector<Supported> ListSupported() {
     std::vector<Supported> hacks;
@@ -133,8 +135,8 @@ std::vector<Supported> ListSupported() {
     return hacks;
 }
 
-static void AddSupported(const YAML::Node& config, std::vector<Supported>& hacks, const std::string& package) {
 #ifdef ROMHACK_HAS_CONFIG
+static void AddSupported(const YAML::Node& config, std::vector<Supported>& hacks, const std::string& package) {
     std::vector<std::string> buildable;
     for (const auto& entry : config) {
         const YAML::Node rom = entry.second;
@@ -164,8 +166,8 @@ static void AddSupported(const YAML::Node& config, std::vector<Supported>& hacks
             hacks.push_back(std::move(info));
         }
     }
-#endif
 }
+#endif
 
 // The romhack block is ours; the other keys are the ones LUS reads into ArchiveManifest. No "main", so the
 // script loader never tries to build it.
