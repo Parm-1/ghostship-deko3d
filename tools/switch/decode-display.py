@@ -61,7 +61,7 @@ def read_video(args):
     with subprocess.Popen([
         "ffmpeg", "-v", "error", "-xerror", "-i", args.video, "-map", "0:v:0", "-an", "-sn",
         "-vf", f"crop={WIDTH}:{HEIGHT}:0:0,format=gray", "-fps_mode", "passthrough",
-        "-f", "rawvideo", "pipe:1",
+        "-frames:v", str(args.last), "-f", "rawvideo", "pipe:1",
     ], stdout=subprocess.PIPE) as process:
         try:
             for index in range(1, args.last + 1):
@@ -76,9 +76,8 @@ def read_video(args):
                 except (ArithmeticError, KeyError, ValueError) as error:
                     raise ValueError(f"capture frame {index}: {error}") from error
                 rows.append((index, ns, identity))
-            if args.last == len(frames):
-                if process.stdout.read(1) or process.wait():
-                    raise ValueError("decoded frame count or FFmpeg status differs from the probe")
+            if process.stdout.read(1) or process.wait():
+                raise ValueError("decoded frame count or FFmpeg status differs from the requested range")
         finally:
             if process.poll() is None:
                 process.terminate()

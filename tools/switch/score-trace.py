@@ -162,10 +162,15 @@ def score(args):
                 any(row["frame"] != 0 or row["phase"] != "none" for row in events) or
                 events[-1]["ns"] > tick_times[tick]):
             raise ValueError(f"game tick {tick} lacks the expected logic and midpoint timing records")
+    for a, b in adjacent(distinct):
+        if a["tick"] != b["tick"] and (
+            tick_events[b["tick"]][0]["ns"] < observed_events[a["frame"]]["frame_end"]["ns"]
+        ):
+            raise ValueError("a later logic tick began before the previous tick finished rendering")
     first_ns = tick_events[distinct[0]["tick"]][0]["ns"]
 
     sizes = {}
-    for name in ("internal", "output"):
+    for name in ("internal", "output", "viewport"):
         rows = observe_state(trace, name, before_first, last_ns)
         values = sorted({(row["arg0"], row["arg1"]) for row in rows})
         sizes[name] = values
@@ -195,6 +200,8 @@ def score(args):
     minimum_refreshes = math.ceil(args.seconds * args.refresh_hz)
     if len(window) - 1 < minimum_refreshes:
         issues.append(f"capture spans fewer than {minimum_refreshes} declared refresh intervals")
+    displayed_updates = [row for i, row in enumerate(window) if i == 0 or row["frame"] != window[i - 1]["frame"]]
+    displayed_intervals = [b["ns"] - a["ns"] for a, b in adjacent(displayed_updates)]
     return {
         "result": "pass" if not issues else "fail",
         "issues": issues,
@@ -209,6 +216,7 @@ def score(args):
         "observed_dimensions": sizes,
         "observed_clocks_hz": clock_values,
         "capture_intervals": distribution(capture_intervals),
+        "displayed_frame_intervals": distribution(displayed_intervals),
         "producer_spans": spans,
         "shader_events": {
             name: sum(row["event"] == name and first_ns <= row["ns"] <= last_ns for row in trace)

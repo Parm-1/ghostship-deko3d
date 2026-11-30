@@ -72,6 +72,14 @@ disabled. Verify the resolutions and frame cadence on the console.
 
 ## Stock-clock comparison protocol
 
+Build the capture variants in separate binary and LibUltraShip directories.
+Add `trace` after the renderer argument to `prepare-libultraship.sh` and pass
+`-DGHOSTSHIP_SWITCH_TRACE=ON` to CMake. Put an empty `switch-trace.on` next to
+the NRO for a startup run, or put `600` in the file to arm after the warm-up.
+The marker appears when recording starts. Exit Ghostship normally to write
+`switch-trace.csv`. Move that CSV to your evidence folder before launching
+the next run so an earlier result cannot be overwritten.
+
 Keep the application and game archive hashes, save, controller input route,
 configuration and firmware fixed between renderers. Use the same internal and
 physical output size for each pair, 1280×720 in handheld mode and 1920×1080
@@ -82,7 +90,9 @@ Use these four routes in both modes. For steady-state scoring, repeat each
 route twice per renderer with warm caches after ten minutes of continuous
 play. Keep the same save and repeat the same controller input sequence for
 each pair. Each window begins at the route's cue and lasts 30 seconds of
-display refresh intervals. Preserve the cue and full window in the raw capture.
+display refresh intervals. Keep Ghostship's overlay menu closed so the gameplay
+viewport covers the native output. Preserve the cue and full window in the raw
+capture.
 
 | Route | Start cue and action |
 | --- | --- |
@@ -125,7 +135,9 @@ tools/switch/score-trace.py device.csv display.csv --size 1920x1080 \
 ```
 
 Use one `--stock-clocks` argument for each independently confirmed stock
-profile expected in the window. Keep the raw video, device CSV, display CSV
+profile expected in the window. The device clock rows show Horizon service
+rates. Corroborate effective clocks with an independent read-only measurement.
+Keep the raw video, device CSV, display CSV
 and scorer output together with the source, NRO and configuration hashes.
 Display rows provide the cadence evidence. Device timings identify CPU
 intervals, including nested work and waits, and can overlap. A GPU duration
