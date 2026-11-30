@@ -186,7 +186,7 @@ index 888d39d4610a56fed4212726125fe314d8e71817..a4b6d9d41285be2a8040b347fa7457dc
      target_link_libraries(libultraship PRIVATE libgfxd)
  endif()
 diff --git a/src/fast/Fast3dGui.cpp b/src/fast/Fast3dGui.cpp
-index f33a1be1cda03ba12c20b7510da5e585dc8a3314..b77e6e1ed09d49fc0218ea93fb8f8189cfa1d25a 100644
+index f33a1be1cda03ba12c20b7510da5e585dc8a3314..ea9ffa500b6490524e18d688cc357f514ad58dc0 100644
 --- a/src/fast/Fast3dGui.cpp
 +++ b/src/fast/Fast3dGui.cpp
 @@ -9,6 +9,10 @@
@@ -289,25 +289,33 @@ index f33a1be1cda03ba12c20b7510da5e585dc8a3314..b77e6e1ed09d49fc0218ea93fb8f8189
  #ifdef ENABLE_OPENGL
          case WindowBackend::FAST3D_SDL_OPENGL:
              ImGui_ImplOpenGL3_NewFrame();
-@@ -359,6 +394,17 @@ void Fast3dGui::ImGuiBackendNewFrame() {
+@@ -359,6 +394,9 @@ void Fast3dGui::ImGuiBackendNewFrame() {
  void Fast3dGui::ImGuiWMNewFrame() {
      auto window = mWindow;
      switch (window->GetWindowBackend()) {
 +#ifdef GHOSTSHIP_SWITCH_DEKO3D
-+        case WindowBackend::FAST3D_SDL_DEKO3D: {
-+            int width, height;
-+            Ship::Switch::GetDisplaySize(&width, &height);
-+            ImGui_ImplSDL2_NewFrame();
-+            ImGuiIO& io = ImGui::GetIO();
-+            io.DisplaySize = ImVec2(width, height);
-+            io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
-+            break;
-+        }
++        case WindowBackend::FAST3D_SDL_DEKO3D:
 +#endif
          case WindowBackend::FAST3D_UWP_DX11:
          case WindowBackend::FAST3D_SDL_OPENGL:
          case WindowBackend::FAST3D_SDL_METAL:
-@@ -399,6 +445,11 @@ void Fast3dGui::ImGuiWMNewFrame() {
+@@ -372,6 +410,15 @@ void Fast3dGui::ImGuiWMNewFrame() {
+                 }
+             }
+             ImGui_ImplSDL2_NewFrame();
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++            if (window->GetWindowBackend() == WindowBackend::FAST3D_SDL_DEKO3D) {
++                int width, height;
++                Ship::Switch::GetDisplaySize(&width, &height);
++                ImGuiIO& io = ImGui::GetIO();
++                io.DisplaySize = ImVec2(width, height);
++                io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
++            }
++#endif
+ #ifdef __IOS__
+             // Run ImGui in drawable-pixel space (the rest of the engine works in
+             // pixels); touch input is scaled to match in HandleWindowEvents.
+@@ -399,6 +446,11 @@ void Fast3dGui::ImGuiWMNewFrame() {
  void Fast3dGui::ImGuiRenderDrawData(ImDrawData* data) {
      auto window = mWindow;
      switch (window->GetWindowBackend()) {
