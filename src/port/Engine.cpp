@@ -659,12 +659,15 @@ void GameEngine::FinishInit() {
     context->GetChildren().Add(audio);
     AudioSetAudioComponent(audio);
     audio->Init();
+#ifdef __SWITCH__
+    Ship::Switch::Init(Ship::PostInitPhase);
+#endif
 
     gsFast3dWindow->SetTargetFps(60);
     gsFast3dWindow->SetMaximumFrameLatency(1);
     gsFast3dWindow->SetRendererUCode(ucode_f3d);
 
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || defined(GHOSTSHIP_SWITCH_DEKO3D)
     CVarRegisterInteger(CVAR_SETTING("InterpolationFPS"), 60);
 #endif
 
@@ -835,12 +838,14 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
 #endif
     PromptSteps promptStep = PS_FILE_CHECK;
     std::atomic<bool> extracting = false;
+#if !defined(__SWITCH__) && !defined(__WIIU__)
     // Multiple supported ROM versions detected: (full path, version name). When more
     // than one is present the user picks exactly one, since all versions produce the
     // single sm64.o2r and generating several would just overwrite it.
     std::vector<std::pair<std::string, std::string>> romChoices;
     bool showRomPicker = false;
     std::atomic<size_t> extractCount{ 0 }, totalExtract{ 0 };
+#endif
     std::atomic<size_t> compileCount{ 0 };
     std::string compileError;
     bool compileErrorDismissed = false;
@@ -856,7 +861,7 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
     } else if (shouldRegen) {
         Ship::Switch::ShowErrorApplet(
             "Outdated ROM Archives\n\n"
-            "Your sm64.o2r were created with incompatible versions of SoH.\n"
+            "Your sm64.o2r was created with an incompatible version of Ghostship.\n"
             "Please regenerate a new ROM O2R using the PC version, place it on the SD card and relaunch.");
     }
 #else
@@ -1247,7 +1252,8 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
 
                 if (!romO2RExists) {
                     if (GhostshipGui::PopupsQueued() == 0) {
-                        std::string errorMsg;
+                        std::string errorMsg = "No ROM O2R file detected.\nPlease generate a ROM O2R and relaunch.";
+#if !defined(__SWITCH__) && !defined(__WIIU__)
                         if (!GameExtractor::sLastError.empty()) {
                             // Word-wrap the raw Torch error so the popup stays readable.
                             std::string wrapped = GameExtractor::sLastError;
@@ -1271,9 +1277,8 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
                                 }
                             }
                             errorMsg += "\n\nThe full log is in logs/Ghostship.log.";
-                        } else {
-                            errorMsg = "No ROM O2R file detected.\nPlease generate a ROM O2R and relaunch.";
                         }
+#endif
                         GhostshipGui::RegisterPopup("Extraction Error", errorMsg.c_str(), "OK", "", [&]() {
                             threadPool = nullptr;
                             gsFast3dWindow = nullptr;
@@ -1355,6 +1360,7 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
         gsFast3dWindow->StartFrame();
         gsFast3dWindow->RunGuiOnly();
 
+#if !defined(__SWITCH__) && !defined(__WIIU__)
         // Version picker: shown when multiple supported ROMs are present so the user
         // chooses which single version to extract into sm64.o2r.
         if (showRomPicker && !ImGui::IsPopupOpen("Select ROM Version")) {
@@ -1496,6 +1502,7 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
             ImGui::PopStyleVar(2);
         }
 
+#endif
 #ifndef __SWITCH__
         bool ghostshipPopupActive = totalScripts > 0 || satellaActive;
 #else
@@ -1912,11 +1919,7 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<FrameInterpolation
 
     interpreter->mInterpolationIndex = 0;
     for (const auto& r : replacements) {
-#ifdef __SWITCH__ // Switch LUS Needs to be updated, so for now lets keep it simple
-        wnd->DrawAndRunGraphicsCommands(Commands, r.mtx);
-#else
         wnd->DrawAndRunGraphicsCommands(Commands, r.mtx, r.dl);
-#endif
         interpreter->mInterpolationIndex++;
     }
 
