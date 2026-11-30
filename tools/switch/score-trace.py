@@ -162,6 +162,8 @@ def score(args):
                 any(row["frame"] != 0 or row["phase"] != "none" for row in events) or
                 events[-1]["ns"] > tick_times[tick]):
             raise ValueError(f"game tick {tick} lacks the expected logic and midpoint timing records")
+        if any((row["arg0"], row["arg1"]) != (30, 60) for row in events[2:]):
+            raise ValueError(f"game tick {tick} did not interpolate at the expected 30/60 midpoint")
     for a, b in adjacent(distinct):
         if a["tick"] != b["tick"] and (
             tick_events[b["tick"]][0]["ns"] < observed_events[a["frame"]]["frame_end"]["ns"]
