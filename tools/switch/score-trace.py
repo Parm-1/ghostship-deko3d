@@ -13,6 +13,7 @@ import sys
 TRACE_FIELDS = ("event", "ns", "frame", "tick", "phase", "arg0", "arg1", "arg2")
 CAPTURE_FIELDS = ("refresh", "ns", "frame")
 COUNTER_FIELDS = ("frame", "tick")
+ENDPOINT_TOLERANCE_NS = 100_000_000
 
 
 def read_records(path, columns, number_fields):
@@ -125,12 +126,21 @@ def score(args):
     for frame, events in observed_events.items():
         if tuple(events) != event_order:
             raise ValueError(f"frame {frame} lacks ordered render, Fast3D or present boundaries")
+        identity = (events["frame_begin"]["tick"], events["frame_begin"]["phase"])
+        if any((row["tick"], row["phase"]) != identity for row in events.values()):
+            raise ValueError(f"frame {frame} changes tick or phase within its render boundaries")
 
     issues = []
     observed_hz = (len(window) - 1) * 1e9 / (window[-1]["ns"] - window[0]["ns"])
     if abs(observed_hz - args.refresh_hz) > 0.25:
         issues.append("capture duration does not match the declared refresh rate")
     distinct = [observed_events[frame]["frame_begin"] for frame in dict.fromkeys(displayed)]
+    if any(observed_events[a["frame"]]["frame_end"]["ns"] > b["ns"] for a, b in adjacent(distinct)):
+        raise ValueError("captured identities disagree with device render order")
+    present_times = [observed_events[frame]["present_end"]["ns"] for frame in (displayed[0], displayed[-1])]
+    capture_span = window[-1]["ns"] - window[0]["ns"]
+    if abs((present_times[1] - present_times[0]) - capture_span) > ENDPOINT_TOLERANCE_NS:
+        issues.append("device and display elapsed times disagree by more than 100 ms")
     phase_errors = sum(row["tick"] == 0 or row["phase"] not in ("midpoint", "key") for row in distinct)
     for a, b in adjacent(distinct):
         if a["frame"] + 1 != b["frame"]:
@@ -139,11 +149,20 @@ def score(args):
         phase_errors += (b["phase"], b["tick"]) != expected
     before_first = distinct[0]["ns"]
     last_ns = observed_events[displayed[-1]]["frame_end"]["ns"]
-    first_tick = distinct[0]["tick"]
-    logic_starts = [
-        row["ns"] for row in trace if row["event"] == "logic_begin" and row["tick"] == first_tick
-    ]
-    first_ns = min([before_first, *logic_starts])
+    tick_order = ("logic_begin", "logic_end", "interp_begin", "interp_end")
+    tick_times = {}
+    for row in distinct:
+        tick_times.setdefault(row["tick"], row["ns"])
+    tick_events = {tick: [] for tick in tick_times}
+    for row in trace:
+        if row["tick"] in tick_events and row["event"] in tick_order:
+            tick_events[row["tick"]].append(row)
+    for tick, events in tick_events.items():
+        if (tuple(row["event"] for row in events) != tick_order or
+                any(row["frame"] != 0 or row["phase"] != "none" for row in events) or
+                events[-1]["ns"] > tick_times[tick]):
+            raise ValueError(f"game tick {tick} lacks the expected logic and midpoint timing records")
+    first_ns = tick_events[distinct[0]["tick"]][0]["ns"]
 
     sizes = {}
     for name in ("internal", "output"):

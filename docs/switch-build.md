@@ -130,4 +130,6 @@ and scorer output together with the source, NRO and configuration hashes.
 Display rows provide the cadence evidence. Device timings identify CPU
 intervals, including nested work and waits, and can overlap. A GPU duration
 needs validated GPU timestamps. Successful presentation calls provide frame
-identity correlation with the capture.
+identity correlation with the capture. The scorer allows up to 100 ms of
+elapsed-time disagreement between the captured and device endpoint pairs
+to account for a change in queue latency during the window.

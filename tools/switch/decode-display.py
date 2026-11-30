@@ -48,7 +48,7 @@ def decode_marker(pixels):
 def read_video(args):
     probe = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-show_frames",
-        "-show_entries", "stream=width,height:frame=best_effort_timestamp_time", "-of", "json", args.video,
+        "-show_entries", "stream=width,height:frame=pts_time", "-of", "json", args.video,
     ]))
     stream = probe["streams"][0]
     if f'{stream["width"]}x{stream["height"]}' != args.size:
@@ -59,7 +59,7 @@ def read_video(args):
 
     rows = []
     with subprocess.Popen([
-        "ffmpeg", "-v", "error", "-i", args.video, "-map", "0:v:0", "-an", "-sn",
+        "ffmpeg", "-v", "error", "-xerror", "-i", args.video, "-map", "0:v:0", "-an", "-sn",
         "-vf", f"crop={WIDTH}:{HEIGHT}:0:0,format=gray", "-fps_mode", "passthrough",
         "-f", "rawvideo", "pipe:1",
     ], stdout=subprocess.PIPE) as process:
@@ -72,7 +72,7 @@ def read_video(args):
                     continue
                 try:
                     identity = decode_marker(pixels)
-                    ns = int(Decimal(frames[index - 1]["best_effort_timestamp_time"]) * 1_000_000_000)
+                    ns = int(Decimal(frames[index - 1]["pts_time"]) * 1_000_000_000)
                 except (ArithmeticError, KeyError, ValueError) as error:
                     raise ValueError(f"capture frame {index}: {error}") from error
                 rows.append((index, ns, identity))
