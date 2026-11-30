@@ -75,8 +75,10 @@ disabled. Verify the resolutions and frame cadence on the console.
 Build the capture variants in separate binary and LibUltraShip directories.
 Add `trace` after the renderer argument to `prepare-libultraship.sh` and pass
 `-DGHOSTSHIP_SWITCH_TRACE=ON` to CMake. Put an empty `switch-trace.on` next to
-the NRO for a startup run, or put `600` in the file to arm after the warm-up.
-The marker appears when recording starts. Exit Ghostship normally to write
+the NRO for a startup run, or put `600` in the file to arm 600 seconds after
+launch. Keep playing until the planned gameplay warm-up is complete. The
+launch timer can include startup time. The marker appears when recording
+starts. Exit Ghostship normally to write
 `switch-trace.csv`. Move that CSV to your evidence folder before launching
 the next run so an earlier result cannot be overwritten.
 
