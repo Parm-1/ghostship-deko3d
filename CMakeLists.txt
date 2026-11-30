@@ -599,7 +599,7 @@ else()
     FetchContent_Declare(
         tinyxml2
         GIT_REPOSITORY https://github.com/leethomason/tinyxml2.git
-        GIT_TAG 10.0.0
+        GIT_TAG 321ea883b7190d4e85cae5512a12e5eaa8f8731f
         OVERRIDE_FIND_PACKAGE
     )
     FetchContent_MakeAvailable(tinyxml2)
@@ -636,7 +636,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS TRUE
 FetchContent_Declare(
     cimgui
     GIT_REPOSITORY https://github.com/cimgui/cimgui.git
-    GIT_TAG        1.91.9bdock
+    GIT_TAG        03e6c8d1f21d5766761916f71fbb419d7f373b76
     GIT_SUBMODULES ""
 )
 if(POLICY CMP0169)

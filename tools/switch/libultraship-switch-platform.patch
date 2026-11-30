@@ -32,10 +32,10 @@ index 98b7a5b2fbaa506e05e6871d20e8362ade8f3f3d..365b5b4bc1a15b751059f2f8c0f67c91
 +	CVAR_SWITCH_PERF_MODE="${CVAR_SWITCH_PERF_MODE}"
  )
 diff --git a/cmake/dependencies/common.cmake b/cmake/dependencies/common.cmake
-index e67115eacfd97fbb4bf65bc7919893e2dad46fd8..b20696364d360d02be8e38080714632a45c0dd07 100644
+index e67115eacfd97fbb4bf65bc7919893e2dad46fd8..9fe4b2ab4f0f695009c80cc6ac68d8ee063fb144 100644
 --- a/cmake/dependencies/common.cmake
 +++ b/cmake/dependencies/common.cmake
-@@ -3,8 +3,18 @@ include(FetchContent)
+@@ -3,13 +3,23 @@ include(FetchContent)
  find_package(OpenGL QUIET)
  
  #=================== ImGui ===================
@@ -55,6 +55,12 @@ index e67115eacfd97fbb4bf65bc7919893e2dad46fd8..b20696364d360d02be8e38080714632a
  
  FetchContent_Declare(
      ImGui
+     GIT_REPOSITORY https://github.com/ocornut/imgui.git
+-    GIT_TAG v1.91.9b-docking
++    GIT_TAG 4806a1924ff6181180bf5e4b8b79ab4394118875
+     PATCH_COMMAND ${imgui_apply_patch_command}
+ )
+ FetchContent_MakeAvailable(ImGui)
 @@ -40,7 +50,7 @@ target_include_directories(ImGui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/
  
  # ========= Vulkan =============
@@ -64,6 +70,25 @@ index e67115eacfd97fbb4bf65bc7919893e2dad46fd8..b20696364d360d02be8e38080714632a
      list(INSERT CMAKE_MODULE_PATH 0 "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
  
      if(WIN32 AND NOT DEFINED ENV{VULKAN_SDK} AND EXISTS "C:/VulkanSDK")
+@@ -169,4 +179,9 @@ endif()
+ #=================== STB ===================
+ set(STB_DIR ${CMAKE_BINARY_DIR}/_deps/stb)
+-file(DOWNLOAD "https://github.com/nothings/stb/raw/0bc88af4de5fb022db643c2d8e549a0927749354/stb_image.h" "${STB_DIR}/stb_image.h")
++file(DOWNLOAD
++    "https://raw.githubusercontent.com/nothings/stb/0bc88af4de5fb022db643c2d8e549a0927749354/stb_image.h"
++    "${STB_DIR}/stb_image.h"
++    EXPECTED_HASH SHA256=c54b15a689e6a1f32c75e2ec23afa442e3e0e37e894b73c1974d08679b20dd5c
++    TLS_VERIFY ON
++)
+ file(WRITE "${STB_DIR}/stb_impl.c" "#define STB_IMAGE_IMPLEMENTATION\n#include \"stb_image.h\"")
+@@ -213,6 +228,6 @@ endif()
+ FetchContent_Declare(
+     ThreadPool
+     GIT_REPOSITORY https://github.com/bshoshany/thread-pool.git
+-    GIT_TAG v4.1.0
++    GIT_TAG 097aa718f25d44315cadb80b407144ad455ee4f9
+ )
+ FetchContent_MakeAvailable(ThreadPool)
 diff --git a/cmake/dependencies/patches/imgui-switch-config.patch b/cmake/dependencies/patches/imgui-switch-config.patch
 new file mode 100644
 index 0000000000000000000000000000000000000000..ed2edcb33ad256372b4b422817bd4442914d0657
@@ -150,7 +175,7 @@ index 0000000000000000000000000000000000000000..ed2edcb33ad256372b4b422817bd4442
 +2.52.0
 diff --git a/cmake/dependencies/switch.cmake b/cmake/dependencies/switch.cmake
 new file mode 100644
-index 0000000000000000000000000000000000000000..c5fb002bda2be30b8541db889edaa4c3a7319388
+index 0000000000000000000000000000000000000000..dbcf47faea7db9bd766ff1ce975777719cff1f37
 --- /dev/null
 +++ b/cmake/dependencies/switch.cmake
 @@ -0,0 +1,71 @@
@@ -165,7 +190,7 @@ index 0000000000000000000000000000000000000000..c5fb002bda2be30b8541db889edaa4c3
 +    FetchContent_Declare(
 +        nlohmann_json
 +        GIT_REPOSITORY https://github.com/nlohmann/json.git
-+        GIT_TAG v3.11.3
++        GIT_TAG 9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03
 +        OVERRIDE_FIND_PACKAGE
 +    )
 +    FetchContent_MakeAvailable(nlohmann_json)
@@ -178,7 +203,7 @@ index 0000000000000000000000000000000000000000..c5fb002bda2be30b8541db889edaa4c3
 +    FetchContent_Declare(
 +        tinyxml2
 +        GIT_REPOSITORY https://github.com/leethomason/tinyxml2.git
-+        GIT_TAG 10.0.0
++        GIT_TAG 321ea883b7190d4e85cae5512a12e5eaa8f8731f
 +        OVERRIDE_FIND_PACKAGE
 +    )
 +    FetchContent_MakeAvailable(tinyxml2)
@@ -192,7 +217,7 @@ index 0000000000000000000000000000000000000000..c5fb002bda2be30b8541db889edaa4c3
 +    FetchContent_Declare(
 +        spdlog
 +        GIT_REPOSITORY https://github.com/gabime/spdlog.git
-+        GIT_TAG v1.14.1
++        GIT_TAG 27cb4c76708608465c413f6d0e6b8d99a4d84302
 +        OVERRIDE_FIND_PACKAGE
 +    )
 +    FetchContent_MakeAvailable(spdlog)
@@ -214,7 +239,7 @@ index 0000000000000000000000000000000000000000..c5fb002bda2be30b8541db889edaa4c3
 +    FetchContent_Declare(
 +        libzip
 +        GIT_REPOSITORY https://github.com/nih-at/libzip.git
-+        GIT_TAG v1.10.1
++        GIT_TAG 210b09d9d2d0f4c0bbc64f92ad45c1ac53598fec
 +        OVERRIDE_FIND_PACKAGE
 +    )
 +    FetchContent_MakeAvailable(libzip)
