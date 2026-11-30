@@ -80,17 +80,26 @@ index c692f2c3803579138d73717aec9cd3175d67ba6f..3be45ca4f7d2530fa209e167e1f4f5b2
      void StartFrame() override;
      void EndFrame() override;
 diff --git a/include/fast/backends/gfx_deko3d.h b/include/fast/backends/gfx_deko3d.h
-index b4966761943536461d13e9e69c9da4831fdad2d4..c788d3dd9953686a19d3ee4e239a4136d08fa20a 100644
+index b4966761943536461d13e9e69c9da4831fdad2d4..8fca63b4db696e455d68b4faf66ba875ff643813 100644
 --- a/include/fast/backends/gfx_deko3d.h
 +++ b/include/fast/backends/gfx_deko3d.h
-@@ -1,5 +1,5 @@
+@@ -1,12 +1,11 @@
  #pragma once
 -#ifdef __SWITCH__
 +#ifdef GHOSTSHIP_SWITCH_DEKO3D
  
  // Fast3D rendering backend on deko3d (devkitPro's low-level API for the Switch GPU).
  //
-@@ -25,11 +25,17 @@
+ // Replaces OpenGL on Mesa/nouveau: there is no driver between the interpreter and the GPU, so
+-// each draw costs only the commands written here. Shaders are the same prism templates as the
+-// OpenGL backend (shaders/deko3d/default.shader.glsl), compiled at run time by uam and cached on
+-// the SD card as DKSH.
++// each draw costs only the commands written here. Native prism templates use the modern Fast3D
++// shader inputs and are compiled by uam and cached on the SD card as DKSH.
+ //
+ // Coordinate conventions (see gfx_deko3d.cpp): offscreen framebuffers keep OpenGL's row order in
+ // memory (the vertex shader negates clip-space y), so the interpreter's viewports, scissors,
+@@ -25,11 +24,17 @@
  
  struct ImDrawData;
  
@@ -109,7 +118,7 @@ index b4966761943536461d13e9e69c9da4831fdad2d4..c788d3dd9953686a19d3ee4e239a4136
      ~GfxRenderingAPIDeko3d() override;
  
      const char* GetName() override;
-@@ -44,14 +50,18 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI {
+@@ -44,14 +49,18 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI {
      uint32_t NewTexture() override;
      void SelectTexture(int tile, uint32_t textureId) override;
      void UploadTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height) override;
@@ -128,7 +137,7 @@ index b4966761943536461d13e9e69c9da4831fdad2d4..c788d3dd9953686a19d3ee4e239a4136
      void OnResize() override;
      void StartFrame() override;
      void EndFrame() override;
-@@ -70,11 +80,10 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI {
+@@ -70,11 +79,10 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI {
      std::unordered_map<std::pair<float, float>, uint16_t, hash_pair_ff>
      GetPixelDepth(int fb_id, const std::set<std::pair<float, float>>& coordinates) override;
      void* GetFramebufferTextureId(int fbId) override;
@@ -400,7 +409,7 @@ index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..6320fb37b2f188200fcbc89f27a73963
  #ifdef ENABLE_VULKAN
          case WindowBackend::FAST3D_SDL_VULKAN:
 diff --git a/src/fast/backends/gfx_deko3d.cpp b/src/fast/backends/gfx_deko3d.cpp
-index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfbcf8fc2dc 100644
+index c973b1409395e951ba1fc3b51aab01d36e9b498d..584273ddbc8547825cabdb39e461c34f1acbe56d 100644
 --- a/src/fast/backends/gfx_deko3d.cpp
 +++ b/src/fast/backends/gfx_deko3d.cpp
 @@ -7,7 +7,7 @@
@@ -1309,12 +1318,8 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
 -            std::string candidate = std::string(custom) + ".deko3d.glsl";
 -            if (IncludeLoader(candidate)) {
 -                path = candidate;
-+            std::string path = std::string(custom) + ".deko3d.glsl";
-+            if (auto src = IncludeLoader(path)) {
-+                return *src;
-             }
-+            SPDLOG_WARN("deko3d: {} missing, using the default Fast3D combiner", path);
-         }
+-            }
+-        }
 -        auto src = IncludeLoader(path);
 -        if (!src) {
 -            // soh.o2r from before the deko3d renderer: use the copy built into the executable
@@ -1325,9 +1330,13 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
 -            if (!warned) {
 -                SPDLOG_WARN("deko3d: {} not in the archives, using the built-in template", path);
 -                warned = true;
--            }
++            std::string path = std::string(custom) + ".deko3d.glsl";
++            if (auto src = IncludeLoader(path)) {
++                return *src;
+             }
 -            return kBuiltin;
--        }
++            SPDLOG_WARN("deko3d: {} missing, using the default Fast3D combiner", path);
+         }
 -        return *src;
 +        return kDefaultShader;
      }
@@ -1382,7 +1391,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
              { "SHADER_0", SHADER_0 },
              { "SHADER_INPUT_1", SHADER_INPUT_1 },
              { "SHADER_INPUT_2", SHADER_INPUT_2 },
-@@ -1564,12 +1762,20 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1564,15 +1762,25 @@ struct GfxRenderingAPIDeko3d::Impl {
              { "SHADER_1", SHADER_1 },
              { "SHADER_COMBINED", SHADER_COMBINED },
              { "SHADER_NOISE", SHADER_NOISE },
@@ -1407,8 +1416,14 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
 +        shaderResources = resourceManager.get();
          processor.load(LoadTemplate(cc));
          processor.bind_include_loader(IncludeLoader);
-         return processor.process();
-@@ -1600,18 +1806,13 @@ struct GfxRenderingAPIDeko3d::Impl {
+-        return processor.process();
++        auto result = processor.process();
++        gfx_register_shader_settings(cc.shader_id, processor.settings());
++        return result;
+     }
+ 
+     bool LoadDksh(const std::vector<uint8_t>& dksh, DkShader& out) {
+@@ -1600,18 +1808,13 @@ struct GfxRenderingAPIDeko3d::Impl {
      }
  
      ShaderProgramDk* CreateProgram(uint64_t id0, uint64_t id1) {
@@ -1428,7 +1443,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
          prg.id0 = id0;
          prg.id1 = id1;
          prg.numInputs = cc.numInputs;
-@@ -1622,58 +1823,38 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1622,58 +1825,38 @@ struct GfxRenderingAPIDeko3d::Impl {
          prg.usedTextures[4] = cc.used_blend[0];
          prg.usedTextures[5] = cc.used_blend[1];
  
@@ -1513,7 +1528,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
  
          const auto vsBin = compiler.Get(uam::Stage::Vertex, vsSrc);
          const auto fsBin = compiler.Get(uam::Stage::Fragment, fsSrc);
-@@ -1706,20 +1887,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1706,20 +1889,6 @@ struct GfxRenderingAPIDeko3d::Impl {
              texturesDirty = true;
          }
  
@@ -1534,7 +1549,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
          DkResHandle handles[SHADER_MAX_TEXTURES];
          for (int i = 0; i < SHADER_MAX_TEXTURES; i++) {
              uint32_t id = curTexIds[i];
-@@ -1728,29 +1895,19 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1728,29 +1897,19 @@ struct GfxRenderingAPIDeko3d::Impl {
              }
              const TextureDk& t = textures[id];
              handles[i] = dkMakeTextureHandle(id, t.sampler);
@@ -1568,7 +1583,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
          const FramebufferDk& fb = fbs[curFb];
          if (viewportDirty) {
              int x = vpX, y = vpY;
-@@ -1767,7 +1924,8 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1767,7 +1926,8 @@ struct GfxRenderingAPIDeko3d::Impl {
              scissorDirty = false;
          }
  
@@ -1578,7 +1593,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
          if (depthState != boundDepthState) {
              DkDepthStencilState ds;
              dkDepthStencilStateDefaults(&ds);
-@@ -1775,7 +1933,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1775,7 +1935,7 @@ struct GfxRenderingAPIDeko3d::Impl {
                  ds.depthTestEnable = 1;
                  ds.depthWriteEnable = depthMask ? 1 : 0;
                  ds.depthCompareOp =
@@ -1587,7 +1602,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
              } else {
                  ds.depthTestEnable = 0;
                  ds.depthWriteEnable = 0;
-@@ -1783,14 +1941,17 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1783,14 +1943,17 @@ struct GfxRenderingAPIDeko3d::Impl {
              dkCmdBufBindDepthStencilState(cmdbuf, &ds);
              boundDepthState = depthState;
          }
@@ -1609,7 +1624,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
                      case 1:
                          ssdb = -1.0f * (float)fb.height / 120.0f;
                          break;
-@@ -1805,7 +1966,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1805,7 +1968,7 @@ struct GfxRenderingAPIDeko3d::Impl {
                  dkCmdBufSetDepthBias(cmdbuf, -2.0f * 2.0f, 0.0f, ssdb);
              }
              dkCmdBufBindRasterizerState(cmdbuf, &rs);
@@ -1618,7 +1633,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
          }
          if ((int8_t)useAlpha != boundBlend) {
              DkColorState cs;
-@@ -1816,47 +1977,61 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1816,47 +1979,61 @@ struct GfxRenderingAPIDeko3d::Impl {
          }
      }
  
@@ -1711,7 +1726,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
          dkCmdBufBindVtxBuffer(cmdbuf, 0, gpu, bytes);
          dkCmdBufDraw(cmdbuf, DkPrimitive_Triangles, (uint32_t)numTris * 3, 1, 0, 0);
      }
-@@ -1898,7 +2073,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1898,7 +2075,6 @@ struct GfxRenderingAPIDeko3d::Impl {
      }
  
      void ImGuiRender(ImDrawData* dd) {
@@ -1719,7 +1734,35 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
          if (!Recording()) {
              return;
          }
-@@ -1969,7 +2143,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1930,15 +2106,24 @@ struct GfxRenderingAPIDeko3d::Impl {
+         if (curFb != 0) {
+             StartDrawToFramebuffer(0, 0.0f);
+         }
++        // Reserve the whole UI draw before allocating any slice of the ring.
++        // A reset between allocations would reuse vertex or index memory before
++        // the GPU could read it.
++        const size_t vtxBytes = (size_t)dd->TotalVtxCount * sizeof(ImDrawVert);
++        const size_t idxBytes = (size_t)dd->TotalIdxCount * sizeof(ImDrawIdx);
++        const size_t needed = vtxBytes + idxBytes + 2 * DK_UNIFORM_BUF_ALIGNMENT + 32;
++        if (vtxBytes == 0 || idxBytes == 0 || needed > cur->upload.size) {
++            return;
++        }
++        if (needed > cur->upload.size - cur->upload.offset) {
++            FlushAndWait();
++        }
+         EmitPendingBarrier();
+         if (shaderCodeDirty) {
+             dkCmdBufBarrier(cmdbuf, DkBarrier_None, DkInvalidateFlags_Shader);
+             shaderCodeDirty = false;
+         }
+ 
+-        // Upload all vertices and indices
+-        const uint32_t vtxBytes = dd->TotalVtxCount * sizeof(ImDrawVert);
+-        const uint32_t idxBytes = dd->TotalIdxCount * sizeof(ImDrawIdx);
+         uint8_t *vcpu, *icpu;
+         DkGpuAddr vgpu, igpu;
+         if (UploadAlloc(vtxBytes, 16, &vcpu, &vgpu) == UINT32_MAX ||
+@@ -1969,7 +2154,6 @@ struct GfxRenderingAPIDeko3d::Impl {
          float st[4] = { 2.0f / (R - L), -2.0f / (B - T), -(R + L) / (R - L), (B + T) / (B - T) };
          memcpy(ucpu, st, sizeof(st));
          dkCmdBufBindUniformBuffer(cmdbuf, DkStage_Vertex, 0, ugpu, DK_UNIFORM_BUF_ALIGNMENT);
@@ -1727,7 +1770,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
  
          DkShader const* shaders[2] = { &imguiProg.vs, &imguiProg.fs };
          dkCmdBufBindShaders(cmdbuf, DkStageFlag_Vertex | DkStageFlag_Fragment, shaders, 2);
-@@ -2047,10 +2220,20 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -2047,10 +2231,20 @@ struct GfxRenderingAPIDeko3d::Impl {
  // 6. Entry points
  // ---------------------------------------------------------------------------------------------
  
@@ -1750,7 +1793,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
  
  const char* GfxRenderingAPIDeko3d::GetName() {
      return "deko3d";
-@@ -2068,24 +2251,27 @@ void GfxRenderingAPIDeko3d::UnloadShader(ShaderProgram* oldPrg) {
+@@ -2068,24 +2262,27 @@ void GfxRenderingAPIDeko3d::UnloadShader(ShaderProgram* oldPrg) {
  }
  
  void GfxRenderingAPIDeko3d::LoadShader(ShaderProgram* newPrg) {
@@ -1782,7 +1825,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
  }
  
  void GfxRenderingAPIDeko3d::ShaderGetInfo(ShaderProgram* prg, uint8_t* numInputs, bool usedTextures[2]) {
-@@ -2096,7 +2282,6 @@ void GfxRenderingAPIDeko3d::ShaderGetInfo(ShaderProgram* prg, uint8_t* numInputs
+@@ -2096,7 +2293,6 @@ void GfxRenderingAPIDeko3d::ShaderGetInfo(ShaderProgram* prg, uint8_t* numInputs
  }
  
  uint32_t GfxRenderingAPIDeko3d::NewTexture() {
@@ -1790,7 +1833,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
      return mImpl->AllocTexId();
  }
  
-@@ -2109,6 +2294,11 @@ void GfxRenderingAPIDeko3d::UploadTexture(const uint8_t* rgba32Buf, uint32_t wid
+@@ -2109,6 +2305,11 @@ void GfxRenderingAPIDeko3d::UploadTexture(const uint8_t* rgba32Buf, uint32_t wid
      mImpl->UploadTexture(rgba32Buf, width, height);
  }
  
@@ -1802,7 +1845,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
  void GfxRenderingAPIDeko3d::SetSamplerParameters(int sampler, bool linear_filter, uint32_t cms, uint32_t cmt) {
      mImpl->SetSamplerParameters(sampler, linear_filter, cms, cmt);
  }
-@@ -2122,6 +2312,10 @@ void GfxRenderingAPIDeko3d::SetZmodeDecal(bool decal) {
+@@ -2122,6 +2323,10 @@ void GfxRenderingAPIDeko3d::SetZmodeDecal(bool decal) {
      mImpl->decal = decal;
  }
  
@@ -1813,7 +1856,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
  void GfxRenderingAPIDeko3d::SetViewport(int x, int y, int width, int height) {
      auto& i = *mImpl;
      if (i.vpX != x || i.vpY != y || i.vpW != width || i.vpH != height) {
-@@ -2149,7 +2343,22 @@ void GfxRenderingAPIDeko3d::SetUseAlpha(bool useAlpha) {
+@@ -2149,7 +2354,22 @@ void GfxRenderingAPIDeko3d::SetUseAlpha(bool useAlpha) {
  }
  
  void GfxRenderingAPIDeko3d::DrawTriangles(float buf_vbo[], size_t buf_vbo_len, size_t buf_vbo_num_tris) {
@@ -1837,7 +1880,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
  }
  
  void GfxRenderingAPIDeko3d::Init() {
-@@ -2160,12 +2369,10 @@ void GfxRenderingAPIDeko3d::OnResize() {
+@@ -2160,12 +2380,10 @@ void GfxRenderingAPIDeko3d::OnResize() {
  }
  
  void GfxRenderingAPIDeko3d::StartFrame() {
@@ -1850,7 +1893,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
      mImpl->EndFrame();
  }
  
-@@ -2219,8 +2426,8 @@ void* GfxRenderingAPIDeko3d::GetFramebufferTextureId(int fbId) {
+@@ -2219,8 +2437,8 @@ void* GfxRenderingAPIDeko3d::GetFramebufferTextureId(int fbId) {
      return (void*)(uintptr_t)mImpl->fbs[fbId].texId;
  }
  
@@ -1861,7 +1904,7 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..26b4ad6deedf924cf68c83a21106fbfb
  }
  
  void GfxRenderingAPIDeko3d::DeleteTexture(uint32_t texId) {
-@@ -2247,16 +2454,12 @@ FilteringMode GfxRenderingAPIDeko3d::GetTextureFilter() {
+@@ -2247,16 +2465,12 @@ FilteringMode GfxRenderingAPIDeko3d::GetTextureFilter() {
      return mImpl->filterMode;
  }
  
