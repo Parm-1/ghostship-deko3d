@@ -21,4 +21,11 @@ set(CVAR_PREFIX_ADVANCED_RESOLUTION "${CVAR_PREFIX_SETTING}.AdvancedResolution")
 set(CVAR_SWITCH_PERF_MODE "${CVAR_PREFIX_SETTING}.SwitchPerfMode")
 set(CVAR_MENU_TOGGLE_KEY "${CVAR_PREFIX_SETTING}.Menu.ToggleKey")
 set(CVAR_MENU_PAD_TOGGLE "${CVAR_PREFIX_SETTING}.Menu.PadToggle")
+
+# Keep Ghostship's names when LibUltraShip first creates its cache defaults.
+cmake_policy(PUSH)
+if(POLICY CMP0126)
+    cmake_policy(SET CMP0126 NEW)
+endif()
 include("${LIBULTRASHIP_SOURCE_DIR}/cmake/cvars.cmake")
+cmake_policy(POP)
