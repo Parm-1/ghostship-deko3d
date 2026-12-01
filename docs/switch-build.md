@@ -74,10 +74,10 @@ Launch in full-memory Homebrew Menu mode.
 
 For the hardware comparison, use the same game archive and settings on both
 builds. Select 60 FPS, enable VSync and use 1× internal resolution with low
-resolution mode off and MSAA at 1×. Leave Disable Draw Distance and Use
-Alternate Assets off for the standard-content routes. Use stock clocks with
-external overrides disabled. Verify the resolutions and frame cadence on the
-console.
+resolution mode off and MSAA at 1×. Use 1× Object Draw Distance and leave
+Disable Draw Distance and Use Alternate Assets off for the standard-content
+routes. Use stock clocks with external overrides disabled. Verify the resolutions
+and frame cadence on the console.
 
 ## Stock-clock comparison protocol
 
@@ -118,6 +118,18 @@ windows. Keep records of crashes, incomplete runs and invalid captures. Check th
 title, file select, gameplay, menu, game speed, and audio on both builds. Check
 dock/undock and suspend/resume separately, retaining capture before and after
 each transition.
+
+### Bottleneck improvement target
+
+Use the matched stock-clock OpenGL baseline to identify the largest measured
+bottleneck affecting frame delivery. Record the route, measurement window,
+workload, timing source and aggregation before changing the candidate. Separate
+cold stalls from steady-state frame work, and account for overlapping intervals
+so time spent waiting is counted once. Measure the same work on the candidate.
+The target is at least 100× less time in that bottleneck. Report the absolute
+times and the change in whole-frame timing, visible stalls and missed
+refreshes. Keep the native-resolution 60 FPS and correctness criteria for the
+full comparison.
 
 ### Display evidence
 
