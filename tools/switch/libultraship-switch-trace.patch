@@ -75,7 +75,7 @@ index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..2fa59ccbb256c0d79d6ea6a75a302800
      return true;
  }
 diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
-index 09fd797146b6565ecc8223c082256f5cf19ff030..9a1ceed3bef8891b2d40c3de248bdfed040f6687 100644
+index 09fd797146b6565ecc8223c082256f5cf19ff030..d71c337ce2661612f1c7ec4db091a8734cb05d19 100644
 --- a/src/fast/interpreter.cpp
 +++ b/src/fast/interpreter.cpp
 @@ -7,6 +7,9 @@
@@ -100,3 +100,14 @@ index 09fd797146b6565ecc8223c082256f5cf19ff030..9a1ceed3bef8891b2d40c3de248bdfed
      mFbActive = false;
  }
  
+@@ -6817,4 +6825,10 @@ void Interpreter::ReportSpike(double sinceLastRunMs, double renderMs) {
+                     sinceLastRunMs, renderMs, mSpikeStats.shaders, mSpikeStats.shaderMs, mSpikeStats.textures,
+                     mSpikeStats.textureMs, mSpikeStats.slowestTextureMs, mSpikeStats.slowestTexture);
+     }
++#ifdef GHOSTSHIP_SWITCH_TRACE
++    // These are synchronous imports after a texture-cache miss, including backend waits.
++    SwitchTraceEvent("texture_import_work", mSpikeStats.textures,
++                     static_cast<uint64_t>(mSpikeStats.textureMs * 1000000.0),
++                     static_cast<uint64_t>(mSpikeStats.slowestTextureMs * 1000000.0));
++#endif
+     mSpikeStats = {};

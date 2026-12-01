@@ -171,6 +171,14 @@ shader cache events and observed settings. Use `--first-ns` and `--last-ns` to
 select a window from a longer trace. The intervals can overlap. Physical
 refresh cadence and calibrated GPU execution need separate evidence.
 
+The `texture_import_work` row records the number of import attempts after
+texture-cache misses, their total CPU elapsed nanoseconds and the slowest
+import in a Fast3D frame. This includes synchronous waits inside the import path.
+Texture archive lookup and decoding before import, and asynchronous GPU
+execution, fall outside this timer. The scorer reports complete Fast3D
+frames in the requested window, including frames with zero imports.
+Older traces report this field as unavailable.
+
 The raw `geo_work` row records one active scene traversal. Its three
 arguments count object view tests, tests that passed and display lists
 appended to the scene's render layers. These counts describe scene
@@ -303,6 +311,21 @@ hashes to `ff6c64789aeed4076b547b5b1a6216d1babec3460f51c16de60325daabdb5fa7`.
 The stock run used the same release NRO and shader seed. The test verifies
 the visible replacements on this route. Pack memory use and timing on the
 V1 Switch remain open.
+
+Two reversed-order stock/HD Ryujinx pairs used the same 38-shader seed.
+With the pack, Bob-omb Battlefield appeared 0.82–0.85 seconds later after
+course confirmation, and the longest producer frame grew by about 240 ms in
+both pairs. The trace recorded zero shader compiler waits. In the warmed
+windows, Fast3D p95 after subtracting each frame's slot-fence wait grew by
+0.12 and 1.39 ms. The emulator process's resident set grew by 201–208 MiB.
+These values describe this host and route. The texture pack still needs
+a physical Switch memory and timing test.
+
+The texture-import trace captured 68 import attempts taking 120.70 ms
+inside the slowest producer frame of a separate HD course-entry replay.
+That frame lasted 404.27 ms. The 120 warmed frames in that replay had no
+texture-cache miss imports. The elapsed time outside import still needs
+attribution before changing how the pack is loaded.
 
 Publish the pinned source, install and ROM extraction instructions, release
 ZIP, checksums, and measured results. Attribute Ghostship, LibUltraShip and

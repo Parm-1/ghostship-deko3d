@@ -163,6 +163,23 @@ def profile_trace(args):
                 or not frame["ns"] <= fast_start["ns"] <= fast_end["ns"] <= frame_end["ns"]):
             raise ValueError(f"Fast3D span does not belong to frame {frame['frame']}")
 
+    texture_imports = {}
+    for row in trace:
+        if row["event"] != "texture_import_work":
+            continue
+        frame_id = row["frame"]
+        span = fast3d.get(frame_id)
+        count, total_ns, slowest_ns = row["arg0"], row["arg1"], row["arg2"]
+        if (frame_id in texture_imports or not span
+                or (row["tick"], row["phase"]) != (span[0]["tick"], span[0]["phase"])
+                or not span[0]["ns"] <= row["ns"] <= span[1]["ns"]
+                or slowest_ns > total_ns or (not count and total_ns)
+                or (count == 1 and slowest_ns != total_ns)):
+            raise ValueError(f"invalid texture import work for frame {frame_id}")
+        texture_imports[frame_id] = row
+    if texture_imports and texture_imports.keys() != fast3d.keys():
+        raise ValueError("expected one texture import work row per Fast3D span")
+
     first_game_ns = min((pairs[0][0]["ns"] for kind in ("logic", "frame")
                          if (pairs := intervals.get(kind))), default=trace[-1]["ns"])
     frame_bounds = {start["frame"]: (start, end) for start, end in frames}
@@ -187,6 +204,8 @@ def profile_trace(args):
     if not spans:
         raise ValueError("profile window contains no complete timing spans")
     window = [row for row in trace if first_ns <= row["ns"] <= last_ns]
+    import_window = [row for frame_id, row in texture_imports.items()
+                     if first_ns <= fast3d[frame_id][0]["ns"] and fast3d[frame_id][1]["ns"] <= last_ns]
     clocks = observe_state(trace, "clocks", first_ns, last_ns, allow_uninitialized=True)
     if any((row["frame"], row["tick"], row["phase"]) != (0, 0, "none") for row in clocks):
         raise ValueError("clock sample carries a render frame or game tick identity")
@@ -225,6 +244,13 @@ def profile_trace(args):
         "shader_events": {name: sum(row["event"] == name for row in window)
                           for name in ("shader_hit", "shader_miss", "shader_unavailable")},
         "shader_compile_stages": shader_compiles,
+        "texture_import_work": {
+            "frames": len(import_window),
+            "frames_with_imports": sum(row["arg0"] > 0 for row in import_window),
+            "imports": sum(row["arg0"] for row in import_window),
+            "per_frame_total": distribution([row["arg1"] for row in import_window]),
+            "slowest_import_ms": max((row["arg2"] for row in import_window), default=0) / 1e6,
+        } if texture_imports else None,
         "observed_dimensions": {
             name: sorted({(row["arg0"], row["arg1"]) for row in
                           observe_state(trace, name, first_ns, last_ns, allow_uninitialized=True)})
