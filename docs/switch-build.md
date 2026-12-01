@@ -165,6 +165,17 @@ appended to the scene's render layers. These counts describe scene
 construction before Fast3D and GPU clipping. Match the rows to the game
 logic tick when comparing a wide view with Disable Draw Distance on and off.
 
+For the supplemental unpaused Bob-omb Battlefield diagnostic, use Better
+Level Select and start Big Bob-omb on the Summit with the configured N64 A
+action. Confirm the displayed act and gameplay HUD. In the Ryujinx keyboard
+profile used here, X reaches N64 A through Switch B and SDL A. Use Manual
+camera, Vertical Analog Camera on, camera speed 64, and 750 for both camera
+distances. Capture the starting view twelve seconds after confirmation.
+Wait seven seconds, hold the right stick up for three seconds, and wait
+six seconds. Score 120 consecutive producer frames from
+the elevated-view marker. Keep the same camera geometry, 1× object distance,
+archives and settings between runs and toggle only Disable Draw Distance.
+
 ### Display evidence
 
 Capture the physical output with a refresh-resolved method. For direct HDMI
