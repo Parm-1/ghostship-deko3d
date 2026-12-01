@@ -196,3 +196,35 @@ needs validated GPU timestamps. Successful presentation calls provide frame
 identity correlation with the capture. The scorer allows up to 100 ms of
 elapsed-time disagreement between the captured and device endpoint pairs
 to account for a change in queue latency during the window.
+
+## Public Switch release
+
+The release target is Ghostship deko3d at native 720p handheld and 1080p
+docked, with refresh-paced 60 FPS at stock clocks on a V1 Switch. Keep the
+build pins, play routes and cadence criteria above. Compare against both the
+pinned OpenGL control and the newest Harbour Masters release that provides
+a Switch binary. Record the public archive and NRO hashes alongside the
+comparison. As of December 1, 2026, the official 2.0.0 release provides a
+Switch ZIP. The 3.0.0 release provides builds for other platforms.
+[2.0.0 release](https://github.com/HarbourMasters/Ghostship/releases/tag/2.0.0) ·
+[3.0.0 release](https://github.com/HarbourMasters/Ghostship/releases/tag/3.0.0)
+
+Reproduce the reported custom texture problem with the intended pack. Record
+its version and hash and check image correctness, first-use stalls and warmed
+frame timings with the pack enabled. Keep the stock-asset comparison and
+record the cost of longer object draw distances separately. Preserve the
+existing install and saves when deploying a test build.
+
+Publish the pinned source, install and ROM extraction instructions, release
+ZIP, checksums, and measured results. Attribute Ghostship, LibUltraShip and
+the Shipwright-NX renderer, and ship only redistributable project files. Keep
+game dumps, generated game archives, third-party texture packs and keys out
+of the release.
+
+SwitchPorts already lists HarbourMasters/Ghostship under Nintendo 64. After
+the release is live, use the catalog pull request template to propose
+Ghostship deko3d as a distinct Switch variant alongside the existing entry.
+Follow its row format and leave the section totals alone. The listing is
+complete when the merged Nintendo 64 section links to the published port.
+[Current Nintendo 64 entries](https://github.com/robzilla10001/SwitchPorts#nintendo-64) ·
+[Pull request template](https://github.com/robzilla10001/SwitchPorts/blob/main/.github/pull_request_template.md)
