@@ -22,6 +22,7 @@ namespace {
 constexpr size_t EventCapacity = 524288;
 constexpr size_t ClockCapacity = 1800;
 constexpr uint32_t MaximumDelaySeconds = 3600;
+constexpr uint32_t MaximumCaptureSeconds = 600;
 constexpr char RequestFile[] = "switch-trace.on";
 constexpr char OutputFile[] = "switch-trace.csv";
 
@@ -50,7 +51,9 @@ size_t droppedClockEvents = 0;
 uint64_t startTick = 0;
 uint64_t requestTick = 0;
 uint64_t startAfterTick = 0;
+uint64_t stopAfterTick = 0;
 uint32_t delaySeconds = 0;
+uint32_t captureSeconds = 0;
 uint64_t logicStart = 0;
 uint32_t lastFrame = 0;
 uint32_t frame = 0;
@@ -209,10 +212,24 @@ void SwitchTraceStart() {
     while (first != last && std::isspace(static_cast<unsigned char>(last[-1]))) {
         --last;
     }
-    const auto parsed = std::from_chars(first, last, delaySeconds);
-    if (readFailed || length == requestText.size() ||
-        (first != last && (parsed.ec != std::errc{} || parsed.ptr != last || delaySeconds > MaximumDelaySeconds))) {
-        std::fputs("Switch trace disabled: switch-trace.on expects empty content or 0 to 3600 seconds.\n", stderr);
+    bool valid = !readFailed && length < requestText.size();
+    if (valid && first != last) {
+        const auto delay = std::from_chars(first, last, delaySeconds);
+        valid = delay.ec == std::errc{} && delaySeconds <= MaximumDelaySeconds;
+        if (valid && delay.ptr != last) {
+            first = delay.ptr;
+            valid = std::isspace(static_cast<unsigned char>(*first));
+            while (first != last && std::isspace(static_cast<unsigned char>(*first))) {
+                ++first;
+            }
+            const auto duration = std::from_chars(first, last, captureSeconds);
+            valid = valid && duration.ec == std::errc{} && duration.ptr == last &&
+                    captureSeconds > 0 && captureSeconds <= MaximumCaptureSeconds;
+        }
+    }
+    if (!valid) {
+        std::fputs("Switch trace disabled: switch-trace.on expects empty content or a delay of 0 to 3600 seconds "
+                   "followed by an optional capture duration of 1 to 600 seconds.\n", stderr);
         return;
     }
 
@@ -236,6 +253,10 @@ void SwitchTraceStart() {
 }
 
 void SwitchTracePollStart() {
+    if (enabled && stopAfterTick != 0 && armGetSystemTick() >= stopAfterTick) {
+        SwitchTraceStop();
+        return;
+    }
     if (startAfterTick == 0) {
         return;
     }
@@ -248,6 +269,9 @@ void SwitchTracePollStart() {
     // ample 32-bit space beyond the bounded event buffer.
     lastFrame = static_cast<uint32_t>(randomGet64() & UINT64_C(0x3fffffff));
     startTick = armGetSystemTick();
+    if (captureSeconds != 0) {
+        stopAfterTick = startTick + armNsToTicks(static_cast<uint64_t>(captureSeconds) * UINT64_C(1000000000));
+    }
     enabled = true;
     SwitchTraceEvent("trace_start", 1, EventCapacity, armGetSystemTickFreq());
     if (delaySeconds != 0) {

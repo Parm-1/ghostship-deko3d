@@ -88,7 +88,10 @@ the NRO for a startup run, or put `600` in the file to arm 600 seconds after
 launch. Keep playing until the planned gameplay warm-up is complete. The
 launch timer can include startup time. The marker appears when recording
 starts. Exit Ghostship normally to write
-`switch-trace.csv`. Move that CSV to your evidence folder before launching
+`switch-trace.csv`. For a capture that writes itself at a game-loop boundary,
+put two space-separated numbers in the file. For example, `0 45` starts
+immediately and writes after 45 seconds of recording. The optional duration
+accepts 1–600 seconds. Move the CSV to your evidence folder before launching
 the next run so an earlier result cannot be overwritten.
 
 Keep the application and game archive hashes, save, controller input route,
