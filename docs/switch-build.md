@@ -175,6 +175,9 @@ Wait seven seconds, hold the right stick up for three seconds, and wait
 six seconds. Score 120 consecutive producer frames from
 the elevated-view marker. Keep the same camera geometry, 1× object distance,
 archives and settings between runs and toggle only Disable Draw Distance.
+The elevated view exercises the reported slowdown with most of the level
+visible. Verify the starting and elevated views from the captures before
+comparing frame times or scene work.
 
 ### Display evidence
 
@@ -225,6 +228,12 @@ comparison. As of December 1, 2026, the official 2.0.0 release provides a
 Switch ZIP. The 3.0.0 release provides builds for other platforms.
 [2.0.0 release](https://github.com/HarbourMasters/Ghostship/releases/tag/2.0.0) ·
 [3.0.0 release](https://github.com/HarbourMasters/Ghostship/releases/tag/3.0.0)
+
+Use the same supported ROM dump to generate a matching `sm64.o2r` for each
+release with its desktop extractor. Official Switch 2.0.0 checks that the
+game archive also uses version 2.0. Keep each release's `ghostship.o2r` with
+its own binary. Record the ROM identity and each generated archive hash so
+the public build and candidate can be compared with equivalent stock assets.
 
 Reproduce the reported custom texture problem with the intended pack. Record
 its version and hash and check image correctness, first-use stalls and warmed
