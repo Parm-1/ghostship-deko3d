@@ -134,6 +134,9 @@ times and the change in whole-frame timing, visible stalls and missed
 refreshes. Keep the native-resolution 60 FPS and correctness criteria for the
 full comparison.
 
+Keep OpenGL as the pinned reference. For an individual deko3d optimization,
+use the same deko3d build without that change as the control.
+
 Use `tools/switch/score-trace.py switch-trace.csv --trace-only` for an initial
 profile, including emulator runs. It reports producer timing distributions,
 shader cache events and observed settings. Use `--first-ns` and `--last-ns` to
