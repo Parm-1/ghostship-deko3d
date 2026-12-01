@@ -164,6 +164,11 @@ arguments count object view tests, tests that passed and display lists
 appended to the scene's render layers. These counts describe scene
 construction before Fast3D and GPU clipping. Match the rows to the game
 logic tick when comparing a wide view with Disable Draw Distance on and off.
+The trace also times each object update in `object_update` and each active
+scene root in `geo_build`. Object updates include behavior and collision
+processing. Scene construction includes interpolation recording and
+display-list construction. Compare these as parts of the enclosing logic
+tick.
 
 For the supplemental unpaused Bob-omb Battlefield diagnostic, use Better
 Level Select and start Big Bob-omb on the Summit with the configured N64 A
