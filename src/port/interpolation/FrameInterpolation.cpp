@@ -1,5 +1,10 @@
 #include <libultraship/bridge.h>
 
+#if defined(__SWITCH__)
+#include <cstddef>
+#include <memory_resource>
+#include <optional>
+#endif
 #include <vector>
 #include <map>
 #include <unordered_map>
@@ -311,6 +316,30 @@ union Data {
     } open_child;
 };
 
+#if defined(__SWITCH__)
+struct Path {
+    explicit Path(pmr::memory_resource* storage) : children(storage), ops(storage), items(storage) {}
+    Path(Path&&) noexcept = default;
+
+    pmr::map<label, pmr::vector<Path>> children;
+    pmr::map<Op, pmr::vector<Data>> ops;
+    pmr::vector<pair<Op, size_t>> items;
+};
+
+struct Recording {
+    void Reset() {
+        root_path.reset();
+        storage.release();
+        root_path.emplace(&storage);
+    }
+
+    // Keep the usual scene's allocation in the slot. Larger scenes can spill
+    // into ordinary heap storage until this recording is retired.
+    alignas(max_align_t) byte buffer[512 * 1024];
+    pmr::monotonic_buffer_resource storage{ buffer, sizeof(buffer) };
+    optional<Path> root_path{ in_place, &storage };
+};
+#else
 struct Path {
     map<label, vector<Path>> children;
     map<Op, vector<Data>> ops;
@@ -320,14 +349,21 @@ struct Path {
 struct Recording {
     Path root_path;
 };
+#endif
 
 bool is_recording;
 int skip_depth = 0;
 vector<Path*> current_path;
 uint32_t camera_epoch;
 uint32_t previous_camera_epoch;
+#if defined(__SWITCH__)
+Recording recordings[2];
+Recording* current_recording = &recordings[0];
+Recording* previous_recording = &recordings[1];
+#else
 Recording current_recording;
 Recording previous_recording;
+#endif
 
 bool next_is_actor_pos_rot_matrix;
 bool has_inv_actor_mtx;
@@ -928,7 +964,11 @@ FrameInterpolationResult FrameInterpolation_Interpolate(float step) {
     InterpolateCtx ctx;
     ctx.step = step;
     ctx.w = 1.0f - step;
+#if defined(__SWITCH__)
+    ctx.interpolate_branch(&*previous_recording->root_path, &*current_recording->root_path);
+#else
     ctx.interpolate_branch(&previous_recording.root_path, &current_recording.root_path);
+#endif
 
     // Snow particle interpolation: build a patched DL with lerped vertex positions.
     if (sPrevSnow.dl && sCurSnow.dl && sCurSnow.count > 0) {
@@ -1007,14 +1047,26 @@ bool check_if_recording() {
 }
 
 void FrameInterpolation_StartRecord(void) {
+#if defined(__SWITCH__)
+    swap(current_recording, previous_recording);
+    current_path.clear();
+    current_recording->Reset();
+#else
     previous_recording = move(current_recording);
     current_recording = {};
+#endif
     sPrevSnow = sCurSnow;
     sCurSnow.dl = nullptr;
     sCurSnow.count = 0;
+#ifndef __SWITCH__
     current_path.clear();
+#endif
     skip_depth = 0;
+#if defined(__SWITCH__)
+    current_path.push_back(&*current_recording->root_path);
+#else
     current_path.push_back(&current_recording.root_path);
+#endif
     if (!camera_interpolation) {
         // default to interpolating
         camera_interpolation = true;
@@ -1038,7 +1090,11 @@ void FrameInterpolation_RecordOpenChild(const void* a, uintptr_t b) {
     label key = { a, b };
     auto& m = current_path.back()->children[key];
     append(Op::OpenChild).open_child = { key, m.size() };
+#if defined(__SWITCH__)
+    current_path.push_back(&m.emplace_back(m.get_allocator().resource()));
+#else
     current_path.push_back(&m.emplace_back());
+#endif
 }
 
 void FrameInterpolation_RecordCloseChild(void) {
