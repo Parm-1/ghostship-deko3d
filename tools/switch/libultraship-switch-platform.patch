@@ -1203,3 +1203,37 @@ index 32150cf67a3a457ab599c818b351ca1b8077a769..4154756fdfaea6be1f15b92be8bd0053
  #elif defined(__linux__)
      ImGui::Text("Platform: Linux");
  #elif defined(__OpenBSD__)
+diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
+--- a/src/fast/interpreter.cpp
++++ b/src/fast/interpreter.cpp
+@@ -5356,7 +5356,20 @@
+ bool gfx_set_timg_handler_rdp(F3DGfx** cmd0) {
+     Interpreter* gfx = mInstance.lock().get();
+     F3DGfx* cmd = *cmd0;
+-    uintptr_t i = (uintptr_t)gfx->SegAddr(cmd->words.w1);
++    const uintptr_t encoded = cmd->words.w1;
++#if defined(__SWITCH__)
++    // Real Switch texture pointers can be below the N64 segmented address
++    // ceiling. Validate the tag and segment index instead of the pointer range.
++    if (encoded == 0 || ((encoded & 1) != 0 && (encoded >> 24) >= MAX_SEGMENT_POINTERS)) {
++        return false;
++    }
++#endif
++    uintptr_t i = (uintptr_t)gfx->SegAddr(encoded);
++#if defined(__SWITCH__)
++    if (i < 0x10000 || ((encoded & 1) != 0 && i == encoded)) {
++        return false;
++    }
++#endif
+
+     char* imgData = (char*)i;
+     uint32_t texFlags = 0;
+@@ -5401,7 +5414,7 @@
+                              reinterpret_cast<LPCSTR>(i), &module))) {
+         return false;
+     }
+-#elif !defined(__EMSCRIPTEN__)
++#elif !defined(__EMSCRIPTEN__) && !defined(__SWITCH__)
+     if (rawTexMetdata.resource == nullptr && i <= 0x0FFFFFFF) {
+         return false;
+     }
