@@ -251,12 +251,18 @@ identity correlation with the capture. The scorer allows up to 100 ms of
 elapsed-time disagreement between the captured and device endpoint pairs
 to account for a change in queue latency during the window.
 
-The hardware capture ZIP for `1f6c1516` contains separate deko3d and OpenGL
-trace installs with the resource-cache and audio-buffer fixes, both scoring
-tools and the full capture procedure. From a fresh extraction, generated native 720p and
-1080p videos passed the consecutive-frame checks and correctly reported a
-repeated refresh and a skipped identity in the negative controls.
-Qualify the physical recording path separately.
+The hardware capture ZIP contains separate deko3d and OpenGL trace installs,
+both scoring tools and the full capture procedure. From a fresh extraction,
+generated native 720p and 1080p videos passed the consecutive-frame checks
+and correctly reported a repeated refresh and a skipped identity in the
+negative controls. Qualify the physical recording path separately.
+
+For a docked resolution diagnostic, deko3d presents the offscreen game
+image using its framebuffer's row orientation. In isolated Ryujinx runs,
+the selector and Bob-omb Battlefield HUD appeared upright at both native
+1080p and 960×540 internal rendering into a 1920×1080 output. This checks
+presentation and resolution. Use 1× internal resolution for the native
+performance target.
 
 ### Frame-slot waits
 

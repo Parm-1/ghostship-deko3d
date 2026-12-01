@@ -84,7 +84,7 @@ index c692f2c3803579138d73717aec9cd3175d67ba6f..3be45ca4f7d2530fa209e167e1f4f5b2
      void StartFrame() override;
      void EndFrame() override;
 diff --git a/include/fast/backends/gfx_deko3d.h b/include/fast/backends/gfx_deko3d.h
-index b4966761943536461d13e9e69c9da4831fdad2d4..8fca63b4db696e455d68b4faf66ba875ff643813 100644
+index b4966761943536461d13e9e69c9da4831fdad2d4..1df837c6e8f0faa61a6b942c3b8c230aa8657429 100644
 --- a/include/fast/backends/gfx_deko3d.h
 +++ b/include/fast/backends/gfx_deko3d.h
 @@ -1,12 +1,11 @@
@@ -141,11 +141,12 @@ index b4966761943536461d13e9e69c9da4831fdad2d4..8fca63b4db696e455d68b4faf66ba875
      void OnResize() override;
      void StartFrame() override;
      void EndFrame() override;
-@@ -70,11 +79,10 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI {
+@@ -70,11 +79,11 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI {
      std::unordered_map<std::pair<float, float>, uint16_t, hash_pair_ff>
      GetPixelDepth(int fb_id, const std::set<std::pair<float, float>>& coordinates) override;
      void* GetFramebufferTextureId(int fbId) override;
 -    void SelectTextureFb(int fbId) override;
++    bool IsFramebufferTextureFlipped(uintptr_t textureId) const;
 +    void SelectTextureFb(int fbId, int tile) override;
      void DeleteTexture(uint32_t texId) override;
      void SetTextureFilter(FilteringMode mode) override;
@@ -186,7 +187,7 @@ index 888d39d4610a56fed4212726125fe314d8e71817..a4b6d9d41285be2a8040b347fa7457dc
      target_link_libraries(libultraship PRIVATE libgfxd)
  endif()
 diff --git a/src/fast/Fast3dGui.cpp b/src/fast/Fast3dGui.cpp
-index f33a1be1cda03ba12c20b7510da5e585dc8a3314..84172b131e68fa7940969519a4427c0e6b1cab4e 100644
+index f33a1be1cda03ba12c20b7510da5e585dc8a3314..a342690f6a0b7463864a46566070b099f25d1795 100644
 --- a/src/fast/Fast3dGui.cpp
 +++ b/src/fast/Fast3dGui.cpp
 @@ -9,6 +9,10 @@
@@ -317,6 +318,25 @@ index f33a1be1cda03ba12c20b7510da5e585dc8a3314..84172b131e68fa7940969519a4427c0e
  #ifdef ENABLE_OPENGL
          case WindowBackend::FAST3D_SDL_OPENGL:
              ImGui_ImplOpenGL3_RenderDrawData(data);
+@@ -584,5 +633,17 @@ void Fast3dGui::DrawGame() {
+     uintptr_t fb = mWindow->GetGfxFrameBuffer();
+     if (fb) {
+         ImGui::SetCursorPos(pos);
+-        ImGui::Image(reinterpret_cast<ImTextureID>(fb), size);
++        ImVec2 uv0(0.0f, 0.0f);
++        ImVec2 uv1(1.0f, 1.0f);
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++        if (mWindow->GetWindowBackend() == WindowBackend::FAST3D_SDL_DEKO3D) {
++            auto* backend = static_cast<GfxRenderingAPIDeko3d*>(mInterpreter.lock()->GetCurrentRenderingAPI());
++            // Offscreen game targets that use inverted clip Y have the bottom row at texture V=0.
++            if (backend->IsFramebufferTextureFlipped(fb)) {
++                uv0.y = 1.0f;
++                uv1.y = 0.0f;
++            }
++        }
++#endif
++        ImGui::Image(reinterpret_cast<ImTextureID>(fb), size, uv0, uv1);
+     }
 diff --git a/src/fast/Fast3dWindow.cpp b/src/fast/Fast3dWindow.cpp
 index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..6320fb37b2f188200fcbc89f27a73963389e8dd1 100644
 --- a/src/fast/Fast3dWindow.cpp
@@ -411,7 +431,7 @@ index 9afa6083e2bad4f5b4d3ffbff49bd817caf4bb55..6320fb37b2f188200fcbc89f27a73963
  #ifdef ENABLE_VULKAN
          case WindowBackend::FAST3D_SDL_VULKAN:
 diff --git a/src/fast/backends/gfx_deko3d.cpp b/src/fast/backends/gfx_deko3d.cpp
-index c973b1409395e951ba1fc3b51aab01d36e9b498d..9e028866fc7eaa1a0878d9c6e24f9958f6f546c5 100644
+index c973b1409395e951ba1fc3b51aab01d36e9b498d..8acfdf7fe8e2caeea81f26625e2efff2704ca3bb 100644
 --- a/src/fast/backends/gfx_deko3d.cpp
 +++ b/src/fast/backends/gfx_deko3d.cpp
 @@ -7,7 +7,7 @@
@@ -1911,18 +1931,26 @@ index c973b1409395e951ba1fc3b51aab01d36e9b498d..9e028866fc7eaa1a0878d9c6e24f9958
      mImpl->EndFrame();
  }
  
-@@ -2219,8 +2440,8 @@ void* GfxRenderingAPIDeko3d::GetFramebufferTextureId(int fbId) {
+@@ -2219,8 +2440,16 @@ void* GfxRenderingAPIDeko3d::GetFramebufferTextureId(int fbId) {
      return (void*)(uintptr_t)mImpl->fbs[fbId].texId;
  }
  
 -void GfxRenderingAPIDeko3d::SelectTextureFb(int fbId) {
 -    SelectTexture(0, mImpl->fbs[fbId].texId);
++bool GfxRenderingAPIDeko3d::IsFramebufferTextureFlipped(uintptr_t textureId) const {
++    const auto& fbs = mImpl->fbs;
++    const auto fb = std::find_if(fbs.begin(), fbs.end(), [textureId](const FramebufferDk& framebuffer) {
++        return framebuffer.texId == textureId;
++    });
++    return fb != fbs.end() && fb->invertY;
++}
++
 +void GfxRenderingAPIDeko3d::SelectTextureFb(int fbId, int tile) {
 +    SelectTexture(tile, mImpl->fbs[fbId].texId);
  }
  
  void GfxRenderingAPIDeko3d::DeleteTexture(uint32_t texId) {
-@@ -2247,16 +2468,12 @@ FilteringMode GfxRenderingAPIDeko3d::GetTextureFilter() {
+@@ -2247,16 +2476,12 @@ FilteringMode GfxRenderingAPIDeko3d::GetTextureFilter() {
      return mImpl->filterMode;
  }
  
