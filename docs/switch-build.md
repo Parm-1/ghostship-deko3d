@@ -236,6 +236,24 @@ corresponding scene-build interval was 65.4%. The lookup resolves feature
 rules, console settings and the SDL display rate when VSync is enabled.
 Keep settings changes, interpolation cadence and dock transitions in the
 validation whenever changing this lookup path.
+
+A scene-rate snapshot experiment sampled the effective recording rate once
+per active scene in the Switch build with scripting disabled. Two matched
+native-1080p Ryujinx comparisons cut scene-build p95 from 18.31 to 6.95 ms
+and from 18.20 to 5.93 ms. The matching guest present-return gaps at p95
+changed from 72.13 to 82.51 ms and from 78.47 to 69.07 ms. The selected
+ticks preserved native dimensions, scene counts and midpoint/key cadence.
+The first comparison exceeded the declared 5% pacing regression threshold,
+so the snapshot remains experimental. In an exploratory split of the same
+windows, variation in key-frame slot waits tracked the opposite changes
+in submission spacing. Qualify physical queue timing before attributing
+the variation to GPU work or changing the fence placement.
+
+A separate diagnostic applied 30 FPS, enabled and disabled Match Refresh
+Rate, then restored 60 FPS through the settings API after rendering. Each
+change affected the next scene. The trace showed one key frame per tick
+at 30 FPS and one midpoint/key pair at 60 FPS for twelve successive
+ticks after each change.
 The optimization remains experimental. Profile the shape and cost of
 the wide-view workload on hardware before prioritizing this change.
 
