@@ -82,10 +82,14 @@ overrides. Verify the clocks, resolutions and frame cadence on the console.
 
 ### Optional deko3d startup shader cache
 
-The seeded package includes 19 precompiled startup shaders under
-`cache/dksh` next to the NRO. Keep this path when copying the package.
+Seeded packages include precompiled shaders under `cache/dksh` next to the
+NRO. Keep this path when copying the package. `DKSH-SEED.txt` lists the
+shaders in each package.
 Use `tools/switch/pack-shader-cache.py --help` to reproduce the ZIP from the
 original release, a complete cold-start trace, and the verified DKSH files.
+Repeat `--additional-trace CSV SHA256` to include successful shader compiles
+from other complete runs using the same shader cache namespace. The verified
+cache directory and seed manifest must cover the combined set.
 The packager checks the input hashes and records the trace, NRO and shader
 inventory hashes in `DKSH-SEED.txt`. Regenerate and revalidate the seed when
 changing the shader generator, cache namespace or compiler.

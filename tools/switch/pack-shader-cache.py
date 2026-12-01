@@ -107,15 +107,20 @@ def package(args):
     base_bytes = args.base.read_bytes()
     if sha256(base_bytes) != args.base_sha256:
         raise ValueError("base ZIP SHA-256 mismatch")
-    trace_bytes = args.trace.read_bytes()
-    if sha256(trace_bytes) != args.trace_sha256:
-        raise ValueError("trace SHA-256 mismatch")
+    trace_inputs = [(args.trace, args.trace_sha256), *args.additional_traces]
 
     with ZipFile(BytesIO(base_bytes)) as base, TemporaryDirectory(dir=args.output.parent) as scratch:
         work = Path(scratch)
         trace_path = work / "trace.csv"
-        trace_path.write_bytes(trace_bytes)
-        stages = compile_stages(trace_path)
+        stages = {}
+        for path, expected_digest in trace_inputs:
+            trace_bytes = path.read_bytes()
+            if sha256(trace_bytes) != expected_digest:
+                raise ValueError(f"trace SHA-256 mismatch: {path}")
+            trace_path.write_bytes(trace_bytes)
+            for name, stage in compile_stages(trace_path).items():
+                if stages.setdefault(name, stage) != stage:
+                    raise ValueError(f"conflicting shader stages for {name}")
         shaders = {}
         for name, stage in sorted(stages.items()):
             path = args.cache / name
@@ -150,9 +155,13 @@ def package(args):
             raise ValueError("base ZIP has no checksum inventory")
 
         added = {f"{install}/cache/dksh/{name}": blob for name, blob in shaders.items()}
+        additional_provenance = "".join(
+            f"additional_trace_sha256 {digest}\n" for _, digest in args.additional_traces
+        )
         added[PROVENANCE] = (
             f"namespace {NAMESPACE}\n"
             f"trace_sha256 {args.trace_sha256}\n"
+            f"{additional_provenance}"
             f"nro_sha256 {args.nro_sha256}\n"
             f"seed_manifest_sha256 {args.seed_manifest_sha256}\n\n"
         ).encode("ascii") + manifest
@@ -189,12 +198,21 @@ def main():
     parser.add_argument("--base-sha256", type=digest_arg, required=True)
     parser.add_argument("--trace", type=Path, required=True, help="complete cold-start trace CSV")
     parser.add_argument("--trace-sha256", type=digest_arg, required=True)
+    parser.add_argument("--additional-trace", nargs=2, action="append", default=[],
+                        dest="additional_traces", metavar=("CSV", "SHA256"),
+                        help="add successful compiles from another complete trace")
     parser.add_argument("--cache", type=Path, required=True, help="compiled cache/dksh directory")
     parser.add_argument("--nro-sha256", type=digest_arg, required=True)
     parser.add_argument("--seed-manifest-sha256", type=digest_arg, required=True,
                         help="digest of the sorted sha256sum-format inventory of seed basenames")
     parser.add_argument("--output", type=Path, required=True, help="new seeded release ZIP")
     args = parser.parse_args()
+    try:
+        args.additional_traces = [
+            (Path(path), digest_arg(digest)) for path, digest in args.additional_traces
+        ]
+    except argparse.ArgumentTypeError as error:
+        parser.error(str(error))
     try:
         package(args)
     except (OSError, ValueError, BadZipFile, RuntimeError) as error:
