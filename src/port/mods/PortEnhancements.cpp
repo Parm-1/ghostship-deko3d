@@ -121,15 +121,18 @@ void PortEnhancements_Init() {
 static ListenerID sDistanceLoadListener = -1;
 static ListenerID sDistanceRenderListener = -1;
 
+template <typename DistanceEvent>
 static void OnDisableDrawDistance(IEvent* event) {
-    *((EntityDistanceRender*)event)->visible = true;
+    *reinterpret_cast<DistanceEvent*>(event)->visible = true;
 }
 
 static void UpdateDrawDistanceHooks() {
     const bool enabled = Port_FeatureInt("enhancements.disable_draw_distance", 0) != 0;
     if (enabled && sDistanceRenderListener == -1) {
-        sDistanceLoadListener = REGISTER_LISTENER(EntityDistanceLoad, EVENT_PRIORITY_NORMAL, OnDisableDrawDistance);
-        sDistanceRenderListener = REGISTER_LISTENER(EntityDistanceRender, EVENT_PRIORITY_NORMAL, OnDisableDrawDistance);
+        sDistanceLoadListener =
+            REGISTER_LISTENER(EntityDistanceLoad, EVENT_PRIORITY_NORMAL, OnDisableDrawDistance<EntityDistanceLoad>);
+        sDistanceRenderListener =
+            REGISTER_LISTENER(EntityDistanceRender, EVENT_PRIORITY_NORMAL, OnDisableDrawDistance<EntityDistanceRender>);
     } else if (!enabled && sDistanceRenderListener != -1) {
         UNREGISTER_LISTENER(EntityDistanceLoad, sDistanceLoadListener);
         UNREGISTER_LISTENER(EntityDistanceRender, sDistanceRenderListener);
