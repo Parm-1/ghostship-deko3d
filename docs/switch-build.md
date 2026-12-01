@@ -257,6 +257,24 @@ archive from the same US dump reproduced the bytes of all 17,440 archive
 members. This establishes a playable emulator reference for the stock-asset
 comparison. The public build still needs a paired hardware timing run.
 
+In a handheld-mode Ryujinx 1.4.0 pilot at the same Bob-omb Battlefield
+starting view, deko3d had higher guest buffer submission rates in both
+pairs. The two run medians were 27.28 and 27.80 submissions per second
+for deko3d and 24.70 and 26.22 for official 2.0.0. The emulator counter
+tracked 315 traced present intervals to within 1.1% in a separate
+qualification run. In that run, the same-frame submission-slot fence
+wait had a 21.23 ms median. The counter includes buffers replaced before
+display, and the fence measures CPU time waiting. Use these results to
+prioritize profiling. Physical cadence and effective clocks need console
+measurements.
+
+Before the hardware comparison, explicitly select Stock Performance in the
+official build's Switch performance mode menu. Its menu defaults to Maximum.
+With the shared emulator test configuration, the official build requested
+1,785 MHz and the deko3d build requested 1,020 MHz. Ryujinx stubbed both
+requests. Read back the clocks on the console for both binaries before each
+timing window.
+
 Reproduce the reported custom texture problem with the intended pack. Record
 its version and hash and check image correctness, first-use stalls and warmed
 frame timings with the pack enabled. Keep the stock-asset comparison and
