@@ -79,6 +79,22 @@ Disable Draw Distance and Use Alternate Assets off for the standard-content
 routes. Use stock clocks with external overrides disabled. Verify the resolutions
 and frame cadence on the console.
 
+### Optional deko3d startup shader cache
+
+The seeded package includes 19 precompiled startup shaders under
+`cache/dksh` next to the NRO. Keep this path when copying the package.
+Use `tools/switch/pack-shader-cache.py --help` to reproduce the ZIP from the
+original release, a complete cold-start trace, and the verified DKSH files.
+The packager checks the input hashes and records the trace, NRO and shader
+inventory hashes in `DKSH-SEED.txt`. Regenerate and revalidate the seed when
+changing the shader generator, cache namespace or compiler.
+
+With two fresh 720p Ryujinx profiles per arm, the median resolution time for
+the slowest cold title shader fell from 1,025 ms to 3.51 ms. The empty-cache
+runs compiled 19 shaders each. The seeded runs compiled zero. This result
+covers title startup inside Ryujinx. Stock-clock Switch timings and gameplay
+frame pacing remain open.
+
 ## Stock-clock comparison protocol
 
 Build the capture variants in separate binary and LibUltraShip directories.
