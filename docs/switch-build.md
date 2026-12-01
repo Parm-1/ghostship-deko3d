@@ -251,6 +251,13 @@ identity correlation with the capture. The scorer allows up to 100 ms of
 elapsed-time disagreement between the captured and device endpoint pairs
 to account for a change in queue latency during the window.
 
+The hardware capture ZIP for `1a1d4ac9` contains separate deko3d and OpenGL
+trace installs with the resource-cache fix, both scoring tools and the full
+capture procedure. From a fresh extraction, generated native 720p and
+1080p videos passed the consecutive-frame checks and correctly reported a
+repeated refresh and a skipped identity in the negative controls.
+Qualify the physical recording path separately.
+
 ## Public Switch release
 
 The release target is Ghostship deko3d at native 720p handheld and 1080p
@@ -291,6 +298,15 @@ wait had a 21.23 ms median. The counter includes buffers replaced before
 display, and the fence measures CPU time waiting. Use these results to
 prioritize profiling. Physical cadence and effective clocks need console
 measurements.
+
+For the `1a1d4ac9` docked Ryujinx comparison against the matching OpenGL
+release, deko3d submitted 27.91 and 26.82 guest buffers per second in the
+two Bob-omb Battlefield runs. OpenGL submitted 25.83 and 25.74. The
+median of run medians was 6.1% higher for deko3d. Both trace counterparts
+confirmed 1920×1080 throughout their matched windows, and the release
+deko3d log also confirmed a 1920×1080 swapchain. The counter includes
+buffers replaced before display. This comparison establishes emulator
+throughput on the tested stationary view.
 
 Before the hardware comparison, explicitly select Stock Performance in the
 official build's Switch performance mode menu. Its menu defaults to Maximum.
