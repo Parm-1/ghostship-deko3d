@@ -94,6 +94,13 @@ The packager checks the input hashes and records the trace, NRO and shader
 inventory hashes in `DKSH-SEED.txt`. Regenerate and revalidate the seed when
 changing the shader generator, cache namespace or compiler.
 
+The 38-shader package for source `984ba93c` includes keys from the title,
+Bob-omb Battlefield, Bowser in the Dark World, and Castle Grounds replays.
+In a fresh Ryujinx profile, the Castle Grounds route had 46 cache hits and
+zero shader compiles. The same route with the 37-shader package had one
+miss and a 1.51-second compiler wait. This measures shader compilation on
+the emulator. Measure console first-visit stalls separately.
+
 With two fresh 720p Ryujinx profiles per arm, the median resolution time for
 the slowest cold title shader fell from 1,025 ms to 3.51 ms. The empty-cache
 runs compiled 19 shaders each. The seeded runs compiled zero. This result
@@ -188,6 +195,15 @@ archives and settings between runs and toggle only Disable Draw Distance.
 The elevated view exercises the reported slowdown with most of the level
 visible. Verify the starting and elevated views from the captures before
 comparing frame times or scene work.
+
+In the matched 720p Ryujinx shadow profile, full draw-distance disable
+increased successful shadow generations from 20 to 86 per tick. Shadow
+generation p95 rose from 0.74 to 2.97 ms. Hoisting the shared trigonometry
+out of the vertex loops reduced the measured shadow p95 by about 0.05 ms
+against the matching control. The fresh control's scene counts changed
+during the window, so that run was excluded from the matched comparison.
+The optimization remains experimental. Profile the shape and cost of
+the wide-view workload on hardware before prioritizing this change.
 
 ### Display evidence
 
