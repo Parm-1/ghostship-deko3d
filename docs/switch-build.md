@@ -308,6 +308,22 @@ deko3d log also confirmed a 1920×1080 swapchain. The counter includes
 buffers replaced before display. This comparison establishes emulator
 throughput on the tested stationary view.
 
+The same 1080p trace windows had one midpoint and one key frame per
+complete game tick. The observed logic rates in Ryujinx were 13.72 Hz
+for deko3d and 13.34 Hz for OpenGL. Keep the interpolation sequence and
+the observed speed as separate checks. The physical acceptance rate is
+still 30 Hz game logic with 60 displayed updates per second.
+
+At 720p in Ryujinx, the matched deko3d and OpenGL trace and release
+builds produced stereo 48 kHz PCM in all title and course test windows,
+with zero full-scale samples and longest quiet runs of 40–80 ms. The
+traced title and course windows advanced game logic at 14.55–15.79 Hz
+on the host while preserving the expected midpoint and key sequence.
+The audio buffer fix limits volume scaling to the synthesized payload.
+The rebuilt deko3d release replay had zero full-scale samples and closely
+matched the pre-fix title and course spectra. Measure normal game speed
+and physical audio on the V1 Switch.
+
 Before the hardware comparison, explicitly select Stock Performance in the
 official build's Switch performance mode menu. Its menu defaults to Maximum.
 With the shared emulator test configuration, the official build requested
