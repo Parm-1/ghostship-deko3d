@@ -154,9 +154,10 @@ void GhostshipMenu::AddMenuSettings() {
         .RaceDisable(false)
         .Callback([](WidgetInfo& info) { Ship::Switch::ApplyOverclock(); })
         .Options(ComboboxOptions()
-                     .DefaultIndex(Ship::MAXIMUM)
+                     .DefaultIndex(Ship::STOCK)
                      .ComboMap(switchPerformanceProfiles)
-                     .Tooltip("Sets the Nintendo Switch CPU performance profile."));
+                     .Tooltip("Sets the Nintendo Switch CPU performance profile. Until you choose a profile, "
+                              "the system controls the CPU clock."));
 #endif
 #if not defined(__SWITCH__) and not defined(__WIIU__)
     AddWidget(path, "Open App Files Folder", WIDGET_BUTTON)

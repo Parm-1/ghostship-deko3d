@@ -76,8 +76,9 @@ For the hardware comparison, use the same game archive and settings on both
 builds. Select 60 FPS, enable VSync and use 1× internal resolution with low
 resolution mode off and MSAA at 1×. Use 1× Object Draw Distance and leave
 Disable Draw Distance and Use Alternate Assets off for the standard-content
-routes. Use stock clocks with external overrides disabled. Verify the resolutions
-and frame cadence on the console.
+routes. In Settings under General and Hardware, select Stock Performance
+explicitly, even if the menu already displays it. Disable external clock
+overrides. Verify the clocks, resolutions and frame cadence on the console.
 
 ### Optional deko3d startup shader cache
 
