@@ -20,6 +20,9 @@
 #include "profiler.h"
 #include "spawn_object.h"
 
+#ifdef GHOSTSHIP_SWITCH_TRACE
+#include "port/SwitchTrace.h"
+#endif
 
 /**
  * Flags controlling what debug info is displayed.
@@ -627,6 +630,10 @@ UNUSED u16 unused_get_elapsed_time(u64 *cycleCounts, s32 index) {
 void update_objects(UNUSED s32 unused) {
     s64 cycleCounts[30];
 
+#ifdef GHOSTSHIP_SWITCH_TRACE
+    SwitchTraceEvent("object_update_begin", 0, 0, 0);
+#endif
+
     cycleCounts[0] = get_current_clock();
 
     gTimeStopState &= ~TIME_STOP_MARIO_OPENED_DOOR;
@@ -684,4 +691,7 @@ void update_objects(UNUSED s32 unused) {
     }
 
     gPrevFrameObjectCount = gObjectCounter;
+#ifdef GHOSTSHIP_SWITCH_TRACE
+    SwitchTraceEvent("object_update_end", 0, 0, 0);
+#endif
 }

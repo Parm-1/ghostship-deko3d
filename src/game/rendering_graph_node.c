@@ -1245,6 +1245,7 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
 
     if (node->node.flags & GRAPH_RENDER_ACTIVE) {
 #ifdef GHOSTSHIP_SWITCH_TRACE
+        SwitchTraceEvent("geo_build_begin", 0, 0, 0);
         sGeoObjectTests = 0;
         sGeoObjectsInView = 0;
         sGeoDisplayListAppends = 0;
@@ -1292,6 +1293,7 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
         main_pool_free(gDisplayListHeap);
         FrameInterpolation_RecordCloseChild();
 #ifdef GHOSTSHIP_SWITCH_TRACE
+        SwitchTraceEvent("geo_build_end", 0, 0, 0);
         SwitchTraceEvent("geo_work", sGeoObjectTests, sGeoObjectsInView, sGeoDisplayListAppends);
 #endif
     }
