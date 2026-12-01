@@ -159,6 +159,12 @@ shader cache events and observed settings. Use `--first-ns` and `--last-ns` to
 select a window from a longer trace. The intervals can overlap. Physical
 refresh cadence and calibrated GPU execution need separate evidence.
 
+The raw `geo_work` row records one active scene traversal. Its three
+arguments count object view tests, tests that passed and display lists
+appended to the scene's render layers. These counts describe scene
+construction before Fast3D and GPU clipping. Match the rows to the game
+logic tick when comparing a wide view with Disable Draw Distance on and off.
+
 ### Display evidence
 
 Capture the physical output with a refresh-resolved method. For direct HDMI

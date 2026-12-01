@@ -16,6 +16,14 @@
 #include "port/Matrix.h"
 #include "port/features/Features.h"
 
+#ifdef GHOSTSHIP_SWITCH_TRACE
+#include "port/SwitchTrace.h"
+
+static u32 sGeoObjectTests;
+static u32 sGeoObjectsInView;
+static u32 sGeoDisplayListAppends;
+#endif
+
 extern void mirror_mode_apply_projection(void);
 extern int mirror_mode_is_enabled(void);
 extern void mirror_mode_undo_projection(void);
@@ -202,6 +210,9 @@ void geo_append_display_list(void *displayList, s16 layer) {
     gSPLookAt(gDisplayListHead++, &lookAt);
 #endif
     if (gCurGraphNodeMasterList != 0) {
+#ifdef GHOSTSHIP_SWITCH_TRACE
+        ++sGeoDisplayListAppends;
+#endif
         struct DisplayListNode *listNode =
             alloc_only_pool_alloc(gDisplayListHeap, sizeof(struct DisplayListNode));
 
@@ -970,7 +981,12 @@ void geo_process_object(struct Object *node) {
             geo_set_animation_globals(&node->header.gfx.animInfo, hasAnimation);
         }
 
-        if (obj_is_in_view(&node->header.gfx, gMatStack[gMatStackIndex])) {
+        s32 inView = obj_is_in_view(&node->header.gfx, gMatStack[gMatStackIndex]);
+#ifdef GHOSTSHIP_SWITCH_TRACE
+        ++sGeoObjectTests;
+        sGeoObjectsInView += inView != 0;
+#endif
+        if (inView) {
             Mtx *mtx = alloc_display_list(sizeof(*mtx));
 
             mtxf_to_mtx(mtx, gMatStack[gMatStackIndex]);
@@ -1228,6 +1244,11 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
     UNUSED s32 unused;
 
     if (node->node.flags & GRAPH_RENDER_ACTIVE) {
+#ifdef GHOSTSHIP_SWITCH_TRACE
+        sGeoObjectTests = 0;
+        sGeoObjectsInView = 0;
+        sGeoDisplayListAppends = 0;
+#endif
         FrameInterpolation_RecordOpenChild("geo_process_root", (uintptr_t)node->nodeId);
         Mtx *initialMatrix;
         Vp *viewport = alloc_display_list(sizeof(*viewport));
@@ -1270,6 +1291,9 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
         }
         main_pool_free(gDisplayListHeap);
         FrameInterpolation_RecordCloseChild();
+#ifdef GHOSTSHIP_SWITCH_TRACE
+        SwitchTraceEvent("geo_work", sGeoObjectTests, sGeoObjectsInView, sGeoDisplayListAppends);
+#endif
     }
 }
 
