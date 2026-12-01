@@ -227,6 +227,15 @@ took 0.049 ms at p95 including probe overhead. The median per-tick share of
 shadow generation was 1.54%. This puts an upper bound on the measured
 opportunity in those search intervals. Keep per-vertex floor tests, which
 can change shadow opacity at a ledge.
+
+An instrumented native-1080p Ryujinx replay of the same wide view measured
+3,207 effective frame-rate lookups per game tick during interpolation
+recording. Across 41 matched ticks, these calls took 9.93 ms at p50 and
+11.85 ms at p95, including timer overhead. Their median share of the
+corresponding scene-build interval was 65.4%. The lookup resolves feature
+rules, console settings and the SDL display rate when VSync is enabled.
+Keep settings changes, interpolation cadence and dock transitions in the
+validation whenever changing this lookup path.
 The optimization remains experimental. Profile the shape and cost of
 the wide-view workload on hardware before prioritizing this change.
 
