@@ -249,6 +249,15 @@ windows, variation in key-frame slot waits tracked the opposite changes
 in submission spacing. Qualify physical queue timing before attributing
 the variation to GPU work or changing the fence placement.
 
+The same builds were compared at native 720p in Ryujinx in both orders.
+Scene-build p95 changed from 15.80 to 5.46 ms and from 16.01 to 6.08 ms.
+Guest present-return gaps at p95 grew from 39.74 to 48.11 ms and from
+41.29 to 50.47 ms. Both comparisons matched the elevated view and scene
+work. In the same windows, normal frame-slot waits increased for both
+midpoint and key frames. The scene-rate snapshot remains experimental.
+The stock-clock comparison kit pairs its exact NRO with the matching
+deko3d control and an independent OpenGL reference in separate test folders.
+
 A separate diagnostic applied 30 FPS, enabled and disabled Match Refresh
 Rate, then restored 60 FPS through the settings API after rendering. Each
 change affected the next scene. The trace showed one key frame per tick
