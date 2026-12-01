@@ -245,11 +245,30 @@ game archive also uses version 2.0. Keep each release's `ghostship.o2r` with
 its own binary. Record the ROM identity and each generated archive hash so
 the public build and candidate can be compared with equivalent stock assets.
 
+The official 2.0.0 Switch ZIP hashes to
+`8bc5d5959ea368f0a627c1bfd53959ac017294bc30c19b54fc02741b36a7498a`.
+Its NRO hashes to
+`2ef8b4929988bfa9ead9f1b10bca998a2675032254c3c1362c263375aca9f06f`.
+With its matching archive, it reached Bob-omb Battlefield in Ryujinx 1.4.0.
+Better Level Select showed solid green blocks in place of text in that run.
+The default selection still entered the course, matching the stock-asset
+starting view of the packaged deko3d build. Regenerating the candidate game
+archive from the same US dump reproduced the bytes of all 17,440 archive
+members. This establishes a playable emulator reference for the stock-asset
+comparison. The public build still needs a paired hardware timing run.
+
 Reproduce the reported custom texture problem with the intended pack. Record
 its version and hash and check image correctness, first-use stalls and warmed
 frame timings with the pack enabled. Keep the stock-asset comparison and
 record the cost of longer object draw distances separately. Preserve the
 existing install and saves when deploying a test build.
+
+The packaged deko3d build at `984ba93c` rendered the SM64 Reloaded v2.6.0 HD
+title and Bob-omb Battlefield replacements in Ryujinx. The tested pack
+hashes to `ff6c64789aeed4076b547b5b1a6216d1babec3460f51c16de60325daabdb5fa7`.
+The stock run used the same release NRO and shader seed. The test verifies
+the visible replacements on this route. Pack memory use and timing on the
+V1 Switch remain open.
 
 Publish the pinned source, install and ROM extraction instructions, release
 ZIP, checksums, and measured results. Attribute Ghostship, LibUltraShip and
