@@ -202,7 +202,6 @@ void geo_append_display_list(void *displayList, s16 layer) {
     gSPLookAt(gDisplayListHead++, &lookAt);
 #endif
     if (gCurGraphNodeMasterList != 0) {
-        FrameInterpolation_RecordOpenChild("geo_append_display_list", (uintptr_t)layer);
         struct DisplayListNode *listNode =
             alloc_only_pool_alloc(gDisplayListHeap, sizeof(struct DisplayListNode));
 
@@ -215,7 +214,6 @@ void geo_append_display_list(void *displayList, s16 layer) {
             gCurGraphNodeMasterList->listTails[layer]->next = listNode;
         }
         gCurGraphNodeMasterList->listTails[layer] = listNode;
-        FrameInterpolation_RecordCloseChild();
     }
 }
 
