@@ -327,6 +327,22 @@ That frame lasted 404.27 ms. The 120 warmed frames in that replay had no
 texture-cache miss imports. The elapsed time outside import still needs
 attribution before changing how the pack is loaded.
 
+With Reloaded HD installed, two reversed-order Ryujinx pairs compared
+`Settings → Graphics → Async Texture Loading` off and on. Switching it on
+reduced the longest first-course producer frame from 435 to 308 ms and
+from 380 to 294 ms. Peak per-frame texture import work fell from 120 to
+35 ms and from 116 to 36 ms. The HD HUD, sky and water were already visible
+at the first sampled course view in every run. Whole-frame warmed p95
+moved in opposite directions across pairs. Use async loading as a
+candidate setting for V1 first-use testing with the same pack and route.
+
+The Switch platform overlay takes the existing resource-cache mutex
+when a file lookup records a miss. It releases any displaced resource
+after unlocking. The patched deko3d trace build replayed the HD route
+with async loading enabled. A separate no-pack run logged a missing
+alternate title texture and showed the stock fallback. Live toggling
+and concurrent cache unloads still need separate validation.
+
 Publish the pinned source, install and ROM extraction instructions, release
 ZIP, checksums, and measured results. Attribute Ghostship, LibUltraShip and
 the Shipwright-NX renderer, and ship only redistributable project files. Keep

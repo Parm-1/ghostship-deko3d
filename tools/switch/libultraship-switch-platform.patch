@@ -1289,3 +1289,20 @@ diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
      if (rawTexMetdata.resource == nullptr && i <= 0x0FFFFFFF) {
          return false;
      }
+diff --git a/src/ship/resource/ResourceManager.cpp b/src/ship/resource/ResourceManager.cpp
+index d02807e1dada0c113554dd8dca33234fc053dad1..8675cdb94bc10e9cf0de8d698b8d6f9f4ccc8b8e 100644
+--- a/src/ship/resource/ResourceManager.cpp
++++ b/src/ship/resource/ResourceManager.cpp
+@@ -158,6 +158,11 @@ std::shared_ptr<IResource> ResourceManager::LoadResourceProcess(const ResourceIde
+     auto file = LoadFileProcess(identifier.Path);
+     if (file == nullptr) {
+         SPDLOG_TRACE("Failed to load resource file at path {}", identifier.Path);
+-        mResourceCache[identifier] = ResourceLoadError::NotFound;
++        // Release any displaced resource after unlocking: its destructor can load resources.
++        decltype(mResourceCache)::mapped_type replaced = ResourceLoadError::NotFound;
++        {
++            const std::lock_guard<std::mutex> lock(mMutex);
++            std::swap(mResourceCache[identifier], replaced);
++        }
+         return nullptr;
+     }
