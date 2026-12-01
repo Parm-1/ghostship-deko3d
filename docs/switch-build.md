@@ -41,9 +41,18 @@ podman run --rm -v "$PWD:/src" -v "$PWD/$binary_dir:/build" \
 ```
 
 When comparing NRO hashes, start with a fresh build directory, check out the
-recorded source commit on the recorded branch, and use the same three container
-mount paths. The executable embeds the Git branch, commit, and build timestamp.
-`SOURCE_DATE_EPOCH` sets the build timestamp from the checked-out commit.
+recorded source commit on the recorded branch, reproduce the build-time tag
+state, and use the same three container mount paths. The executable embeds the
+Git branch, short commit, and exact matching tag if present. Create the final
+release tag before building a tagged release. The command above sets
+`SOURCE_DATE_EPOCH` from the checked-out commit for compiler timestamps.
+
+Use a writable source checkout for configuration. CMake generates
+`src/port/build.c` and `properties.h` there. To configure offline, populate a
+fresh build directory with the pinned dependency sources and both LibUltraShip
+ImGui patches first. Include `_deps/stb/stb_image.h` with the SHA-256 declared in
+LibUltraShip's `cmake/dependencies/common.cmake`. Then set
+`-DFETCHCONTENT_FULLY_DISCONNECTED=ON` and use Podman's `--network=none`.
 
 The target produces `Ghostship.nro` and an ELF with symbols in the build
 directory. The Switch release retains the C compiler's `-fno-strict-aliasing`
@@ -210,6 +219,14 @@ generation p95 rose from 0.74 to 2.97 ms. Hoisting the shared trigonometry
 out of the vertex loops reduced the measured shadow p95 by about 0.05 ms
 against the matching control. The fresh control's scene counts changed
 during the window, so that run was excluded from the matched comparison.
+
+A separate native-1080p Ryujinx diagnostic matched 37 ticks of the elevated
+view with full draw-distance disable. Each tick generated 86 shadows.
+The 81 duplicate center-floor searches for ordinary four-vertex shadows
+took 0.049 ms at p95 including probe overhead. The median per-tick share of
+shadow generation was 1.54%. This puts an upper bound on the measured
+opportunity in those search intervals. Keep per-vertex floor tests, which
+can change shadow opacity at a ledge.
 The optimization remains experimental. Profile the shape and cost of
 the wide-view workload on hardware before prioritizing this change.
 
