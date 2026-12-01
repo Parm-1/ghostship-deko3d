@@ -251,12 +251,35 @@ identity correlation with the capture. The scorer allows up to 100 ms of
 elapsed-time disagreement between the captured and device endpoint pairs
 to account for a change in queue latency during the window.
 
-The hardware capture ZIP for `1a1d4ac9` contains separate deko3d and OpenGL
-trace installs with the resource-cache fix, both scoring tools and the full
-capture procedure. From a fresh extraction, generated native 720p and
+The hardware capture ZIP for `1f6c1516` contains separate deko3d and OpenGL
+trace installs with the resource-cache and audio-buffer fixes, both scoring
+tools and the full capture procedure. From a fresh extraction, generated native 720p and
 1080p videos passed the consecutive-frame checks and correctly reported a
 repeated refresh and a skipped identity in the negative controls.
 Qualify the physical recording path separately.
+
+### Frame-slot waits
+
+The deko3d frame-slot fence governs reuse of command memory, upload
+memory, deferred images and texture IDs. The compositor has its own
+swapchain acquire and present dependencies. Time waiting for a slot can
+include progress on any queued work ahead of its fence. The scorer checks
+that both endpoints of a fence interval agree on the slot and retirement
+reason. In Ryujinx, adding a third slot or moving the slot fence ahead of
+presentation increased p95 present-return spacing in the tested
+wide-view runs.
+
+Before changing the slot layout or fence placement, qualify GPU timestamps
+on the V1 Switch with the standalone 0, 2 and 8 ms GPU wait calibration.
+Then compare diagnostic off and on with the same queue commands, stock
+clocks, resolution and route. Check that the probe leaves producer
+timing and display cadence comparable. To attribute a normal slot
+wait, join it to the previous frame on that slot. With two slots and
+an uninterrupted render sequence that is frame `i` retiring at `i+2`.
+Check clock alignment and exclude immediate readbacks and incomplete
+records. A bottom-of-pipeline timestamp that precedes a slow CPU wait
+by more than the alignment error rules out still-running bracketed
+draw work as the cause of that wait.
 
 ## Public Switch release
 

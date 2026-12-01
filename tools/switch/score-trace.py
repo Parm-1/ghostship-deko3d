@@ -67,6 +67,11 @@ def producer_intervals(trace, strict=False):
             start = pending.pop(key)
             if strict and start["phase"] != row["phase"]:
                 raise ValueError(f"trace span changed phase: {key}")
+            if kind == "fence" and (
+                (start["arg0"], start["arg1"]) != (row["arg0"], row["arg1"])
+                or row["arg1"] not in (0, 1)
+            ):
+                raise ValueError(f"fence span has inconsistent slot or reason: {key}")
             if strict and kind.startswith("shader_") and (
                 (start["arg0"], start["arg1"]) != (row["arg0"], row["arg1"])
                 or row["arg1"] not in (0, 1, 2)
