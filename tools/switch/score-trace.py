@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare one declared display-capture window with a Ghostship Switch trace."""
+"""Profile a Ghostship Switch trace or score a synchronized display-capture window."""
 
 import argparse
 import csv
@@ -49,9 +49,9 @@ def distribution(samples_ns):
     return result
 
 
-def producer_spans(trace, first_ns, last_ns):
+def producer_intervals(trace, strict=False):
     pending = {}
-    samples = {}
+    intervals = {}
     for row in trace:
         kind, separator, edge = row["event"].rpartition("_")
         if not separator or edge not in ("begin", "end"):
@@ -60,35 +60,190 @@ def producer_spans(trace, first_ns, last_ns):
         if edge == "begin":
             if key in pending:
                 raise ValueError(f"overlapping trace span: {key}")
-            pending[key] = row["ns"]
+            pending[key] = row
         else:
             if key not in pending:
                 raise ValueError(f"trace span ended without a beginning: {key}")
             start = pending.pop(key)
-            if start >= first_ns and row["ns"] <= last_ns:
-                samples.setdefault(kind, []).append(row["ns"] - start)
-    if any(first_ns <= start <= last_ns for start in pending.values()):
+            if strict and start["phase"] != row["phase"]:
+                raise ValueError(f"trace span changed phase: {key}")
+            if strict and kind.startswith("shader_") and (
+                (start["arg0"], start["arg1"]) != (row["arg0"], row["arg1"])
+                or row["arg1"] not in (0, 1, 2)
+            ):
+                raise ValueError(f"shader span has inconsistent key or stage: {key}")
+            if strict and kind == "shader_compile" and row["arg2"] not in (0, 1):
+                raise ValueError(f"shader compile has invalid success flag: {key}")
+            intervals.setdefault(kind, []).append((start, row))
+    return intervals, pending
+
+
+def summarize_intervals(intervals, first_ns, last_ns):
+    samples = {}
+    for kind, pairs in intervals.items():
+        durations = [end["ns"] - start["ns"] for start, end in pairs
+                     if first_ns <= start["ns"] and end["ns"] <= last_ns]
+        if durations:
+            samples[kind] = distribution(durations)
+    return dict(sorted(samples.items()))
+
+
+def producer_spans(trace, first_ns, last_ns):
+    intervals, pending = producer_intervals(trace)
+    if any(first_ns <= start["ns"] <= last_ns for start in pending.values()):
         raise ValueError("incomplete trace span in the scored window")
-    return {kind: distribution(values) for kind, values in sorted(samples.items())}
+    return summarize_intervals(intervals, first_ns, last_ns)
 
 
-def observe_state(trace, name, first_ns, last_ns):
+def observe_state(trace, name, first_ns, last_ns, allow_uninitialized=False):
     changes = [row for row in trace if row["event"] == name and row["ns"] <= last_ns]
     earlier = [row for row in changes if row["ns"] <= first_ns]
-    if not earlier:
+    if not earlier and not allow_uninitialized:
         return []
     return earlier[-1:] + [row for row in changes if row["ns"] > first_ns]
 
 
-def score(args):
-    trace = read_records(args.trace, TRACE_FIELDS, ("ns", *COUNTER_FIELDS, "arg0", "arg1", "arg2"))
-    capture = read_records(args.capture, CAPTURE_FIELDS, CAPTURE_FIELDS)
+def validate_trace(trace):
     if any(a["ns"] > b["ns"] for a, b in adjacent(trace)):
         raise ValueError("trace timestamps are out of order")
     if not trace or trace[-1]["event"] != "trace_stop" or sum(r["event"] == "trace_stop" for r in trace) != 1:
         raise ValueError("trace must end with exactly one trace_stop record")
     if trace[-1]["arg0"]:
         raise ValueError("the Switch trace dropped events")
+
+
+def validate_shader_workers(intervals):
+    # The render thread queues just one deko3d compile job at a time, waits,
+    # then writes the worker's timestamps into the same shader/frame identity.
+    workers = [(start, end) for start, end in intervals.get("shader_compile", []) if start["arg1"] != 0]
+    waits = intervals.get("shader_wait", [])
+    if len(workers) != len(waits):
+        raise ValueError("expected one deko3d shader worker span per render-thread wait")
+    if any(a_end["ns"] > b["ns"] for (_, a_end), (b, _) in adjacent(waits)):
+        raise ValueError("deko3d shader waits overlap on the render thread")
+    identity = ("frame", "tick", "phase", "arg0", "arg1")
+    for (worker, worker_end), (wait, wait_end) in zip(workers, waits):
+        if (any(worker[field] != wait[field] for field in identity)
+                or not wait["ns"] <= worker["ns"] <= worker_end["ns"] <= wait_end["ns"]):
+            raise ValueError("deko3d shader worker lacks a containing wait with the same shader and frame identity")
+
+
+def profile_trace(args):
+    trace = read_records(args.trace, TRACE_FIELDS, ("ns", *COUNTER_FIELDS, "arg0", "arg1", "arg2"))
+    validate_trace(trace)
+    start = trace[0]
+    if (start["event"] != "trace_start" or start["arg0"] != 1
+            or sum(row["event"] == "trace_start" for row in trace) != 1):
+        raise ValueError("expected exactly one version-1 trace_start at the beginning")
+    first_ns = start["ns"] if args.first_ns is None else args.first_ns
+    last_ns = trace[-1]["ns"] if args.last_ns is None else args.last_ns
+    if not start["ns"] <= first_ns < last_ns <= trace[-1]["ns"]:
+        raise ValueError("profile window must have positive duration within the recorded trace")
+
+    intervals, pending = producer_intervals(trace, strict=True)
+    if pending:
+        raise ValueError(f"incomplete trace span: {next(iter(pending))}")
+    validate_shader_workers(intervals)
+    if any(row["phase"] not in ("none", "midpoint", "key") for row in trace):
+        raise ValueError("unrecognized trace phase")
+    frames = intervals.get("frame", [])
+    if any(frame["frame"] == 0 or (frame["tick"] == 0) != (frame["phase"] == "none")
+           for frame, _ in frames):
+        raise ValueError("invalid render frame identity or phase")
+    if any(a["frame"] + 1 != b["frame"] or a_end["ns"] > b["ns"] or a["tick"] > b["tick"]
+           for (a, a_end), (b, _) in adjacent(frames)):
+        raise ValueError("producer render frame identities have a gap or disagree with render order")
+    fast3d = {start["frame"]: (start, end) for start, end in intervals.get("fast3d", [])}
+    if len(fast3d) != len(frames) or len(fast3d) != len(intervals.get("fast3d", [])):
+        raise ValueError("expected one Fast3D span per rendered frame")
+    for frame, frame_end in frames:
+        fast_start, fast_end = fast3d.get(frame["frame"], (None, None))
+        if (fast_start is None
+                or (fast_start["tick"], fast_start["phase"]) != (frame["tick"], frame["phase"])
+                or not frame["ns"] <= fast_start["ns"] <= fast_end["ns"] <= frame_end["ns"]):
+            raise ValueError(f"Fast3D span does not belong to frame {frame['frame']}")
+
+    first_game_ns = min((pairs[0][0]["ns"] for kind in ("logic", "frame")
+                         if (pairs := intervals.get(kind))), default=trace[-1]["ns"])
+    frame_bounds = {start["frame"]: (start, end) for start, end in frames}
+    presented = set()
+    for present, present_end in intervals.get("present", []):
+        frame_id = present["frame"]
+        if present["arg0"] != present_end["arg0"]:
+            raise ValueError(f"present span changed swapchain slot: {frame_id}")
+        # RunExtract presents its startup UI directly through EndFrame before
+        # gameplay starts, without creating a producer render-frame identity.
+        if frame_id == present["tick"] == 0 and present["phase"] == "none" and present_end["ns"] <= first_game_ns:
+            continue
+        if frame_id not in frame_bounds or frame_id in presented:
+            raise ValueError(f"present span has a missing or duplicate render frame: {frame_id}")
+        frame, frame_end = frame_bounds[frame_id]
+        if ((present["tick"], present["phase"]) != (frame["tick"], frame["phase"])
+                or not fast3d[frame_id][1]["ns"] <= present["ns"] <= present_end["ns"] <= frame_end["ns"]):
+            raise ValueError(f"present span does not belong to frame {frame_id}")
+        presented.add(frame_id)
+
+    spans = summarize_intervals(intervals, first_ns, last_ns)
+    if not spans:
+        raise ValueError("profile window contains no complete timing spans")
+    window = [row for row in trace if first_ns <= row["ns"] <= last_ns]
+    clocks = observe_state(trace, "clocks", first_ns, last_ns, allow_uninitialized=True)
+    if any((row["frame"], row["tick"], row["phase"]) != (0, 0, "none") for row in clocks):
+        raise ValueError("clock sample carries a render frame or game tick identity")
+
+    shader_compiles = {}
+    for stage, name in enumerate(("opengl_program", "deko3d_vertex", "deko3d_fragment")):
+        pairs = [(a, b) for a, b in intervals.get("shader_compile", [])
+                 if a["arg1"] == stage and first_ns <= a["ns"] and b["ns"] <= last_ns]
+        if pairs:
+            shader_compiles[name] = {
+                "timing": distribution([b["ns"] - a["ns"] for a, b in pairs]),
+                "failed": sum(b["arg2"] == 0 for _, b in pairs),
+            }
+    return {
+        "result": "profile_only",
+        "timing_limits": [
+            "Producer wall-clock spans include nested work and waits. Do not add their durations.",
+            "OpenGL shader and program creation is timed on the render thread. Deko3d shader_compile times the "
+            "worker inside the render thread's shader_wait.",
+            "Submit, acquire, queue, fence and present spans time CPU calls, including waits, "
+            "and do not measure GPU execution or physical presentation.",
+        ],
+        "physical_display_measured": False,
+        "calibrated_gpu_time_available": False,
+        "window_ns": [first_ns, last_ns],
+        "producer_spans": spans,
+        "spans_cut_by_window": {
+            kind: count for kind, pairs in sorted(intervals.items())
+            if (count := sum(a["ns"] <= last_ns and b["ns"] >= first_ns and
+                             (a["ns"] < first_ns or b["ns"] > last_ns) for a, b in pairs))
+        },
+        "producer_frame_skips": {
+            "not_ready": sum(row["event"] == "frame_skip" and row["arg0"] == 1 for row in window),
+            "hidden": sum(row["event"] == "frame_skip" and row["arg0"] == 2 for row in window),
+        },
+        "shader_events": {name: sum(row["event"] == name for row in window)
+                          for name in ("shader_hit", "shader_miss", "shader_unavailable")},
+        "shader_compile_stages": shader_compiles,
+        "observed_dimensions": {
+            name: sorted({(row["arg0"], row["arg1"]) for row in
+                          observe_state(trace, name, first_ns, last_ns, allow_uninitialized=True)})
+            for name in ("internal", "output", "viewport")
+        },
+        "horizon_service_clock_samples": [
+            {"ns": row["ns"], "cpu_hz": row["arg0"], "gpu_hz": row["arg1"], "emc_hz": row["arg2"]}
+            for row in clocks
+        ],
+        "clock_sampler_errors": [row["arg0"] for row in trace
+                                 if row["event"] == "clock_sampler_error" and row["ns"] <= last_ns],
+        "trace_sha256": hashlib.sha256(args.trace.read_bytes()).hexdigest(),
+    }
+
+
+def score(args):
+    trace = read_records(args.trace, TRACE_FIELDS, ("ns", *COUNTER_FIELDS, "arg0", "arg1", "arg2"))
+    capture = read_records(args.capture, CAPTURE_FIELDS, CAPTURE_FIELDS)
+    validate_trace(trace)
     if any(a["refresh"] >= b["refresh"] or a["ns"] >= b["ns"] for a, b in adjacent(capture)):
         raise ValueError("capture refresh indices and timestamps must increase")
     window = [row for row in capture if args.first_refresh <= row["refresh"] <= args.last_refresh]
@@ -242,24 +397,38 @@ def integer_tuple(text, separator, count):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
-    parser.add_argument("capture", type=Path)
-    parser.add_argument("--first-refresh", required=True, type=int)
-    parser.add_argument("--last-refresh", required=True, type=int)
-    parser.add_argument("--size", required=True, type=lambda value: integer_tuple(value, "x", 2))
-    parser.add_argument("--stock-clocks", required=True, action="append",
+    parser.add_argument("capture", type=Path, nargs="?")
+    parser.add_argument("--trace-only", action="store_true", help="report device timing without scoring display cadence")
+    parser.add_argument("--first-ns", type=int, help="first timestamp for trace-only profiling (default: trace start)")
+    parser.add_argument("--last-ns", type=int, help="last timestamp for trace-only profiling (default: trace stop)")
+    parser.add_argument("--first-refresh", type=int)
+    parser.add_argument("--last-refresh", type=int)
+    parser.add_argument("--size", type=lambda value: integer_tuple(value, "x", 2))
+    parser.add_argument("--stock-clocks", action="append",
                         type=lambda value: integer_tuple(value, ",", 3), metavar="CPU,GPU,EMC")
-    parser.add_argument("--refresh-hz", type=float, default=60.0)
-    parser.add_argument("--seconds", type=float, default=30.0)
+    parser.add_argument("--refresh-hz", type=float)
+    parser.add_argument("--seconds", type=float)
     args = parser.parse_args()
-    if not (59.0 <= args.refresh_hz <= 61.0 and math.isfinite(args.seconds) and args.seconds > 0):
-        parser.error("supply a refresh rate near 60 Hz and a positive duration")
+    display_required = (args.capture, args.first_refresh, args.last_refresh, args.size, args.stock_clocks)
+    if args.trace_only:
+        if any(value is not None for value in (*display_required, args.refresh_hz, args.seconds)):
+            parser.error("--trace-only does not accept capture or display scoring arguments")
+    else:
+        if any(value is None for value in display_required):
+            parser.error("display scoring requires capture, --first-refresh, --last-refresh, --size and --stock-clocks")
+        if args.first_ns is not None or args.last_ns is not None:
+            parser.error("--first-ns and --last-ns require --trace-only")
+        args.refresh_hz = 60.0 if args.refresh_hz is None else args.refresh_hz
+        args.seconds = 30.0 if args.seconds is None else args.seconds
+        if not (59.0 <= args.refresh_hz <= 61.0 and math.isfinite(args.seconds) and args.seconds > 0):
+            parser.error("supply a refresh rate near 60 Hz and a positive duration")
     try:
-        report = score(args)
+        report = profile_trace(args) if args.trace_only else score(args)
     except (OSError, ValueError, csv.Error) as error:
         print(f"Inconclusive: {error}", file=sys.stderr)
         return 2
     print(json.dumps(report, indent=2))
-    return 0 if report["result"] == "pass" else 1
+    return 0 if args.trace_only or report["result"] == "pass" else 1
 
 
 if __name__ == "__main__":

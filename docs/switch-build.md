@@ -134,6 +134,12 @@ times and the change in whole-frame timing, visible stalls and missed
 refreshes. Keep the native-resolution 60 FPS and correctness criteria for the
 full comparison.
 
+Use `tools/switch/score-trace.py switch-trace.csv --trace-only` for an initial
+profile, including emulator runs. It reports producer timing distributions,
+shader cache events and observed settings. Use `--first-ns` and `--last-ns` to
+select a window from a longer trace. The intervals can overlap. Physical
+refresh cadence and calibrated GPU execution need separate evidence.
+
 ### Display evidence
 
 Capture the physical output with a refresh-resolved method. For direct HDMI
