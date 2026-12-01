@@ -340,6 +340,30 @@ records. A bottom-of-pipeline timestamp that precedes a slow CPU wait
 by more than the alignment error rules out still-running bracketed
 draw work as the cause of that wait.
 
+The GPU wait diagnostic kit provides instrumented deko3d builds for the
+control and the scene-rate experiment. Its default-off probe reads the
+device counter before a sampled normal slot wait. Use
+`tools/switch/score-gpu-waits.py` to join the clock read, prior renderer
+index, frame markers and fence. Keep the raw device counter ordering with
+the sampled wait duration.
+
+The standalone clock app adds a device sample after a successful fence.
+Its scorer verifies the controlled wait response and ordered brackets
+from release through CROP to the post-fence sample. For a physical
+exclusion claim, justify a stationary counter offset and require the
+raw lead over the CROP report to exceed the conservative post-fence
+bound plus remaining clock uncertainty. The CROP report covers the
+bracketed draw commands. Cache flushes, the slot fence and the display
+path have separate timing.
+
+In the isolated 720p Ryujinx smoke, probe-off emitted zero samples and
+probe-on produced 52 marked raw observations, one unmarked startup
+observation and one unfinished tail. The standalone app wrote all nine
+rows, but the reported intervals stayed near 3–4 ns through the
+controlled 0/2/8 ms wait sequence. The emulator results establish
+wiring and report handling. Qualify counter timing and observer cost
+on the V1 before interpreting physical waits.
+
 ## Public Switch release
 
 The release target is Ghostship deko3d at native 720p handheld and 1080p
