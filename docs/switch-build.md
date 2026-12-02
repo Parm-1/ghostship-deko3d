@@ -161,12 +161,11 @@ each transition.
 
 ### Bottleneck improvement target
 
-The current development objective is broad default visibility with less
-pop-in at the lowest repeatable frame time, without requiring the player
-to tune a draw-distance slider. Use the wide Bob-omb Battlefield view
-with Disable Draw Distance on as the primary stress workload. Preserve
-full object visibility in that comparison. Use 2× with normal culling
-as a secondary workload.
+The target build should run at 60 FPS with the optional draw-distance limit
+fully disabled, without requiring the player to tune a slider. Use the wide
+Bob-omb Battlefield view with Disable Draw Distance enabled as the primary
+stress workload. Preserve full object visibility and apply this acceptance
+condition at both native resolutions. Use 2× as a secondary workload.
 Measure improvements at native 720p and 1080p in isolated Ryujinx runs
 with the same visible content and 30 Hz logic with 60 FPS interpolation.
 Use 8.33 ms p95 producer work as a stretch reference. Independently
@@ -215,6 +214,18 @@ upload ring. The measured backend draw subtotal p95 rose from 1.22 to
 Fast3D dispatch p95 still rose in both orders. Prioritize command
 translation and triangle assembly outside the timed backend calls
 before assuming fewer submissions will improve frame time.
+
+A Fast3D render-mode cache keyed by the four raw mode inputs hit on
+6,058 of 6,168 triangles per frame in two opposite-order 720p Ryujinx
+pairs at full draw distance. The pairs matched 116 and 103 frames,
+each with 16,796 commands and 519 draws. The screenshot landmarks and
+draw-flush counts matched, with zero shader misses. Dispatch p95 moved
+from 21.40 to 20.54 ms and from 19.48 to 19.44 ms. Fast3D p95 outside
+the normal frame-slot wait moved from 21.54 to 20.64 ms and from 19.59
+to 19.52 ms. Guest present-return p95 moved from 38.10 to 39.05 ms
+and from 38.62 to 38.79 ms. Keep the cache experimental. The handheld
+test showed a small reduction in interpreter time and no improvement
+in frame delivery at p95.
 
 Record the route, measurement window, workload, timing source and
 aggregation before changing the candidate. Separate cold stalls from
