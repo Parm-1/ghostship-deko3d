@@ -161,15 +161,42 @@ each transition.
 
 ### Bottleneck improvement target
 
-The target build should run at 60 FPS with the optional draw-distance limit
-fully disabled, without requiring the player to tune a slider. Use the wide
-Bob-omb Battlefield view with Disable Draw Distance enabled as the primary
-stress workload. Preserve full object visibility and apply this acceptance
-condition at both native resolutions. Use 2× as a secondary workload.
-Measure improvements at native 720p and 1080p in isolated Ryujinx runs
-with the same visible content and 30 Hz logic with 60 FPS interpolation.
-Use 8.33 ms p95 producer work as a stretch reference. Independently
-verify 60 Hz display cadence at stock clocks on the physical V1 Switch.
+The target is a fresh frame on every 60 Hz refresh at native docked
+1920×1080 on a stock-clock V1 Switch. Run with the HD texture pack,
+Disable Draw Distance, Disable LOD and effective anti-aliasing enabled
+together. Keep 30 Hz game logic with 60 FPS interpolation. Verify stock
+clocks, normal game speed and audio, and measure cold pack and shader
+stalls separately from warmed cadence.
+
+Disable LOD refers to distance-based geometry changes. Keep texture
+mip filtering to control sparkle in distant HD surfaces. Use the wide
+Bob-omb Battlefield view, castle grounds and a demanding effects or area
+transition for paired runs. Pin the pack and anti-aliasing configuration
+alongside the build, compare the same camera and scene work, and verify
+reduced edge shimmer, no geometry LOD swaps and zero missed refreshes
+in the declared warmed windows. Isolated Ryujinx runs guide development.
+The 720p and stock-texture comparisons below are earlier diagnostic
+workloads. Original optional shader effects can be evaluated against
+the same visual and frame-time requirements once the base configuration
+passes.
+
+Use SM64 Reloaded v2.6.0 HD for the initial quality baseline. The
+tested local archive has SHA-256
+`ff6c64789aeed4076b547b5b1a6216d1babec3460f51c16de60325daabdb5fa7`.
+Enable Use Alternate Assets. At present, deko3d clamps MSAA to 1×.
+For a lightweight edge-smoothing experiment, compare direct rendering,
+an identity composite at native resolution and the same composite with
+an edge filter applied only to the game image. Include stationary HD
+detail and a repeatable camera pan to check sharpness and shimmer.
+
+A native 1080p Ryujinx reference with the pinned HD pack, Disable Draw
+Distance and Disable LOD reached the elevated course view before adding
+anti-aliasing. The pack mounted, and the renderer logged imports from
+`alt/` and displayed replacement HUD and terrain textures. In the 120
+frames starting at the captured marker, Fast3D dispatch p95 was 18.58 ms
+and normal frame-slot wait p95 was 48.12 ms. Guest present-return gap
+p95 was 69.80 ms. The window had zero shader-cache misses. These are
+single-run producer timings for the HD reference.
 
 The first fixed 2× Ryujinx baseline covered 120 consecutive producer
 frames per mode with matching scene counts, 7,364 display-list commands
@@ -258,6 +285,25 @@ In the final 1080p pair, p95 for the normal frame-slot wait rose from
 stock-clock qualification. Guest queue timing at native 1080p still
 needs investigation, and frame delivery on the physical Switch is
 unmeasured for this candidate.
+
+In the slower 1080p candidate run, the normal frame-slot wait occupied
+83% of elapsed time across the five longest consecutive presentation
+gaps. The 157.28 ms gap contained 137.26 ms at the normal reuse fence.
+Both endpoints identified the slot previously used two rendered frames
+earlier. The median time from the previous same-slot flush return to
+the current wait entry was 76.51 ms in the control and 76.18 ms in
+the candidate. The fence is signaled after queueing presentation, so this
+measurement includes any prior draw work, queue dependencies and
+emulator scheduling that delayed retirement.
+
+The untraced warm-resource candidate uses app revision `94561491` and
+prepared LibUltraShip tree `0fe687112e74e513a8c90bdf8cd79dee2a3b3323`.
+The release-mode smoke reached the title, selector, wide course view and
+Minus menu at native 720p and 1080p with stock textures and full draw
+distance. Both pairs used the same 47 shader seeds and added none.
+A fresh 803-step offline build reproduced the candidate NRO and ELF
+byte for byte and matched the NRO inside the candidate ZIP. The
+untraced smoke establishes compatibility for the tested route.
 
 Record the route, measurement window, workload, timing source and
 aggregation before changing the candidate. Separate cold stalls from
@@ -497,9 +543,9 @@ on the V1 before interpreting physical waits.
 
 ## Public Switch release
 
-The release target is Ghostship deko3d at native 720p handheld and 1080p
-docked, with refresh-paced 60 FPS at stock clocks on a V1 Switch. Keep the
-build pins, play routes and cadence criteria above. Compare against both the
+The release target is Ghostship deko3d with the full-quality docked
+configuration and cadence criteria above. Keep the build pins and play
+routes. Compare against both the
 pinned OpenGL control and the newest Harbour Masters release that provides
 a Switch binary. Record the public archive and NRO hashes alongside the
 comparison. As of December 1, 2026, the official 2.0.0 release provides a
