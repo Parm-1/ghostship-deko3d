@@ -206,6 +206,16 @@ the first order and from 19.45 to 20.71 ms in reverse. That comparison
 does not isolate a repeatable guard cost. Profile work inside the
 larger draw submissions before deciding whether to cache the guards.
 
+A backend draw probe with the full cutoff disabled matched 79 and 85
+frames in opposite run orders. Batching reduced recorded backend draws
+from 519 to 356–357 and uniform-buffer binds from about 639 to 490.
+Both arms copied 695,832 vertex bytes per frame and never reset the
+upload ring. The measured backend draw subtotal p95 rose from 1.22 to
+1.48 ms in the first order and fell from 1.27 to 0.64 ms in reverse.
+Fast3D dispatch p95 still rose in both orders. Prioritize command
+translation and triangle assembly outside the timed backend calls
+before assuming fewer submissions will improve frame time.
+
 Record the route, measurement window, workload, timing source and
 aggregation before changing the candidate. Separate cold stalls from
 steady-state frame work and account for overlapping intervals. Measure
