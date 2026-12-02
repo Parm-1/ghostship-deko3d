@@ -227,6 +227,38 @@ and from 38.62 to 38.79 ms. Keep the cache experimental. The handheld
 test showed a small reduction in interpreter time and no improvement
 in frame delivery at p95.
 
+A rotating one-in-sixteen opcode sample at native 720p attributed
+about 9.0–10.0 ms per frame to the F3D triangle handler, using empty
+clock pairs to estimate timer cost. Hashed display-list, texture,
+move-memory and vertex handlers together accounted for 6.2–6.7 ms.
+Both matched wide-view workloads used F3D, with 519 and 518 draws
+respectively, and ranked the same command families highest. The
+519-draw reverse-order retry had disjoint matching windows. The
+sampled timings include work performed and waits inside each handler.
+Sampling changed guest present-return timing, so use this diagnostic
+to prioritize work within the interpreter.
+
+A trace candidate returns clean synchronous resource-cache hits directly
+inside the Fast3D command loop. It uses the existing cache selection and
+worker load on misses. The original AArch64 path makes three allocations
+totaling 152 requested bytes to return a ready future. The candidate bypassed
+1,257 hits per frame at 720p and 1,253 at 1080p, with zero queued misses
+in the selected windows. Both run orders matched commands, draws,
+triangles and screenshot landmarks and had zero shader misses.
+
+| Native mode | Matched frames | Dispatch p95, off → on | Guest present-return gap p95, off → on |
+| --- | ---: | ---: | ---: |
+| 720p, control first | 64 | 27.72 → 16.11 ms | 55.37 → 35.08 ms |
+| 720p, candidate first | 73 | 27.37 → 20.96 ms | 61.12 → 51.25 ms |
+| 1080p, control first | 86 | 33.31 → 25.18 ms | 92.32 → 88.41 ms |
+| 1080p, candidate first | 98 | 43.12 → 24.14 ms | 116.98 → 157.28 ms |
+
+In the final 1080p pair, p95 for the normal frame-slot wait rose from
+53.92 to 136.34 ms. Treat the CPU-side improvement as a candidate for
+stock-clock qualification. Guest queue timing at native 1080p still
+needs investigation, and frame delivery on the physical Switch is
+unmeasured for this candidate.
+
 Record the route, measurement window, workload, timing source and
 aggregation before changing the candidate. Separate cold stalls from
 steady-state frame work and account for overlapping intervals. Measure
