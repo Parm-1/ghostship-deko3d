@@ -266,6 +266,30 @@ ticks after each change.
 The optimization remains experimental. Profile the shape and cost of
 the wide-view workload on hardware before prioritizing this change.
 
+On the same elevated route at native 720p in Ryujinx, the Fast3D probe
+matched 48 game ticks and 96 render frames. Each frame executed 16,796
+commands and made 15,407 temporary interpreter acquisitions. The timed
+acquisitions took 1.38 ms at p95, including a clock pair per call. The
+median empty clock-pair time, scaled by the call count, was 0.78 ms.
+Guest present-return p95 rose from 39.83 to 42.35 ms with the probe
+enabled.
+
+The lower-overhead diagnostic timed the whole command loop once per
+frame. It used the same NRO in both orders and pinned the registered
+interpreter once at loop entry. Across the two matched Ryujinx pairs,
+dispatch median fell by 0.71 and 0.72 ms. Guest present-return p95 went
+from 61.32 to 39.89 ms in the first order and from 37.25 to 38.54 ms in
+the reverse order. This measures the command loop and guest timing.
+The stock-clock comparison needs independent display cadence on the V1.
+The Fast3D diagnostic ZIP includes the paired profiles and the capture
+scorer. Add `--fast3d-dispatch-mode weak` for the control or
+`--fast3d-dispatch-mode lease` for the candidate. The option also works
+with `--trace-only`. It requires a dispatch record for each complete
+Fast3D span in the selected producer window, checks the actual mode,
+and reports loop time and Fast3D wall time outside the normal slot
+wait. Review the matched camera view and command counts across arms
+before comparing the results.
+
 ### Display evidence
 
 Capture the physical output with a refresh-resolved method. For direct HDMI

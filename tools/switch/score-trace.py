@@ -93,11 +93,11 @@ def summarize_intervals(intervals, first_ns, last_ns):
     return dict(sorted(samples.items()))
 
 
-def producer_spans(trace, first_ns, last_ns):
-    intervals, pending = producer_intervals(trace)
+def window_intervals(trace, first_ns, last_ns, strict=False):
+    intervals, pending = producer_intervals(trace, strict=strict)
     if any(first_ns <= start["ns"] <= last_ns for start in pending.values()):
         raise ValueError("incomplete trace span in the scored window")
-    return summarize_intervals(intervals, first_ns, last_ns)
+    return intervals, pending
 
 
 def observe_state(trace, name, first_ns, last_ns, allow_uninitialized=False):
@@ -131,6 +131,115 @@ def validate_shader_workers(intervals):
         if (any(worker[field] != wait[field] for field in identity)
                 or not wait["ns"] <= worker["ns"] <= worker_end["ns"] <= wait_end["ns"]):
             raise ValueError("deko3d shader worker lacks a containing wait with the same shader and frame identity")
+
+
+def summarize_fast3d_dispatch(trace, intervals, pending, first_ns, last_ns, mode):
+    required_mode = {"weak": 0, "lease": 1}[mode]
+    old_events = ("fast3d_weak_lookup_work", "fast3d_weak_clock_pairs")
+    if any(row["event"] in old_events for row in trace):
+        raise ValueError("the older per-lookup Fast3D probe does not report dispatch modes")
+
+    all_fast3d = intervals.get("fast3d", [])
+    fast3d = {start["frame"]: (start, end) for start, end in all_fast3d}
+    if len(fast3d) != len(all_fast3d):
+        raise ValueError("multiple Fast3D spans share one render frame identity")
+    complete_fast3d = {frame for frame, (start, end) in fast3d.items()
+                      if first_ns <= start["ns"] and end["ns"] <= last_ns}
+    all_render_frames = intervals.get("frame", [])
+    # A complete render frame must have its Fast3D records. Also retain a
+    # complete Fast3D span when a segmented window cuts the outer render frame.
+    scored_frames = complete_fast3d | {
+        start["frame"] for start, end in all_render_frames
+        if first_ns <= start["ns"] and end["ns"] <= last_ns
+    }
+    if not scored_frames:
+        raise ValueError("the scored window has no complete render or Fast3D spans")
+    render_frames = {}
+    for start, end in all_render_frames:
+        frame = start["frame"]
+        if frame in scored_frames:
+            if frame in render_frames:
+                raise ValueError(f"multiple render frame spans for Fast3D frame {frame}")
+            render_frames[frame] = (start, end)
+
+    def enclosed(start, end, span):
+        if span is None:
+            return False
+        outer_start, outer_end = span
+        return ((start["frame"], start["tick"], start["phase"]) ==
+                (outer_start["frame"], outer_start["tick"], outer_start["phase"])
+                and outer_start["ns"] <= start["ns"] <= end["ns"] <= outer_end["ns"])
+
+    selected = {}
+    for frame in sorted(scored_frames):
+        if frame not in complete_fast3d:
+            raise ValueError(f"missing complete Fast3D span for render frame {frame}")
+        start, end = fast3d[frame]
+        if (not frame or start["phase"] not in ("none", "midpoint", "key")
+                or (start["tick"] == 0) != (start["phase"] == "none")):
+            raise ValueError(f"invalid Fast3D dispatch render identity or phase: {frame}")
+        if not enclosed(start, end, render_frames.get(frame)):
+            raise ValueError(f"Fast3D dispatch span lacks an enclosing render frame: {frame}")
+        selected[frame] = (start, end)
+
+    dispatch = {}
+    for row in trace:
+        if row["event"] != "fast3d_dispatch_work":
+            continue
+        frame = row["frame"]
+        if frame not in selected:
+            if first_ns <= row["ns"] <= last_ns and not enclosed(row, row, fast3d.get(frame)):
+                raise ValueError(f"Fast3D dispatch row lacks an enclosing Fast3D span: {frame}")
+            continue
+        if frame in dispatch:
+            raise ValueError(f"multiple Fast3D dispatch rows for frame {frame}")
+        if row["arg2"] != required_mode:
+            raise ValueError(f"Fast3D dispatch frame {frame} reports mode {row['arg2']}, expected {mode}")
+        if (not row["arg0"] or not row["arg1"] or not enclosed(row, row, selected[frame])
+                or row["ns"] - row["arg1"] < selected[frame][0]["ns"]):
+            raise ValueError(f"invalid Fast3D dispatch work for frame {frame}")
+        dispatch[frame] = row
+    if selected.keys() != dispatch.keys():
+        missing = next(frame for frame in selected if frame not in dispatch)
+        raise ValueError(f"missing Fast3D dispatch work for frame {missing}")
+
+    if any(kind == "fence" and frame in selected and start["arg1"] == 0
+           for (kind, frame, _), start in pending.items()):
+        raise ValueError("incomplete normal slot fence in a scored Fast3D frame")
+    first_fast3d_ns = min(start["ns"] for start, _ in all_fast3d)
+    slot_waits = {}
+    for start, end in intervals.get("fence", []):
+        if start["arg1"] != 0:
+            continue
+        frame = start["frame"]
+        if frame not in selected:
+            # RunGuiOnly can retire a slot before the first game frame.
+            if (frame, start["tick"], start["phase"]) == (0, 0, "none") and end["ns"] <= first_fast3d_ns:
+                continue
+            if (start["ns"] <= last_ns and end["ns"] >= first_ns
+                    and not enclosed(start, end, fast3d.get(frame))):
+                raise ValueError(f"normal slot fence lacks an enclosing Fast3D span: {frame}")
+            continue
+        row = dispatch[frame]
+        if (frame in slot_waits or start["arg0"] not in (0, 1) or start["arg2"] or end["arg2"]
+                or not enclosed(start, end, selected[frame])
+                or end["ns"] > row["ns"] - row["arg1"]):
+            raise ValueError(f"invalid normal slot fence for Fast3D frame {frame}")
+        slot_waits[frame] = end["ns"] - start["ns"]
+
+    commands = [row["arg0"] for row in dispatch.values()]
+    return {
+        "mode": mode,
+        "frames": len(selected),
+        "commands_per_frame": {"min": min(commands), "max": max(commands)},
+        "dispatch_loop": distribution([row["arg1"] for row in dispatch.values()]),
+        "frames_with_normal_slot_wait": len(slot_waits),
+        "normal_slot_wait": distribution([slot_waits.get(frame, 0) for frame in selected]),
+        "fast3d_outside_normal_slot_wait": distribution([
+            end["ns"] - start["ns"] - slot_waits.get(frame, 0)
+            for frame, (start, end) in selected.items()
+        ]),
+    }
 
 
 def profile_trace(args):
@@ -224,7 +333,7 @@ def profile_trace(args):
                 "timing": distribution([b["ns"] - a["ns"] for a, b in pairs]),
                 "failed": sum(b["arg2"] == 0 for _, b in pairs),
             }
-    return {
+    report = {
         "result": "profile_only",
         "timing_limits": [
             "Producer wall-clock spans include nested work and waits. Do not add their durations.",
@@ -269,6 +378,11 @@ def profile_trace(args):
                                  if row["event"] == "clock_sampler_error" and row["ns"] <= last_ns],
         "trace_sha256": hashlib.sha256(args.trace.read_bytes()).hexdigest(),
     }
+    if args.fast3d_dispatch_mode is not None:
+        report["fast3d_dispatch_work"] = summarize_fast3d_dispatch(
+            trace, intervals, pending, first_ns, last_ns, args.fast3d_dispatch_mode
+        )
+    return report
 
 
 def score(args):
@@ -381,7 +495,8 @@ def score(args):
     if phase_errors:
         issues.append("displayed frames do not alternate midpoint and key at one pair per game tick")
 
-    spans = producer_spans(trace, first_ns, last_ns)
+    intervals, pending = window_intervals(trace, first_ns, last_ns, strict=args.fast3d_dispatch_mode is not None)
+    spans = summarize_intervals(intervals, first_ns, last_ns)
     for name in ("logic", "interp", "fast3d", "frame", "present"):
         if name not in spans:
             issues.append(f"missing complete {name} timing spans")
@@ -390,7 +505,7 @@ def score(args):
         issues.append(f"capture spans fewer than {minimum_refreshes} declared refresh intervals")
     displayed_updates = [row for i, row in enumerate(window) if i == 0 or row["frame"] != window[i - 1]["frame"]]
     displayed_intervals = [b["ns"] - a["ns"] for a, b in adjacent(displayed_updates)]
-    return {
+    report = {
         "result": "pass" if not issues else "fail",
         "issues": issues,
         "refresh_hz_declared": args.refresh_hz,
@@ -413,6 +528,11 @@ def score(args):
         "trace_sha256": hashlib.sha256(args.trace.read_bytes()).hexdigest(),
         "capture_sha256": hashlib.sha256(args.capture.read_bytes()).hexdigest(),
     }
+    if args.fast3d_dispatch_mode is not None:
+        report["fast3d_dispatch_work"] = summarize_fast3d_dispatch(
+            trace, intervals, pending, first_ns, last_ns, args.fast3d_dispatch_mode
+        )
+    return report
 
 
 def integer_tuple(text, separator, count):
@@ -430,6 +550,8 @@ def main():
     parser.add_argument("trace", type=Path)
     parser.add_argument("capture", type=Path, nargs="?")
     parser.add_argument("--trace-only", action="store_true", help="report device timing without scoring display cadence")
+    parser.add_argument("--fast3d-dispatch-mode", choices=("weak", "lease"),
+                        help="require this diagnostic dispatch mode throughout the scored producer window")
     parser.add_argument("--first-ns", type=int, help="first timestamp for trace-only profiling (default: trace start)")
     parser.add_argument("--last-ns", type=int, help="last timestamp for trace-only profiling (default: trace stop)")
     parser.add_argument("--first-refresh", type=int)
