@@ -226,6 +226,33 @@ patch prepared OpenGL and deko3d release and trace trees offline.
 These results cover the visual and timing comparison in Ryujinx.
 Gameplay equivalence and stock-clock cadence remain open.
 
+The directional lighting cache skips rebuilding a 1,728-byte uniform
+block and comparing it twice when the latched state is still valid.
+On two opposite-order native 1080p HD comparisons, it reused lighting
+on 5,078 triangles per frame. Each pair matched 519 draws, 6,168
+triangles, and exact flush reasons. The renderer rebuilt directional
+lighting 168 times and used the existing path for 100 point-light
+or texture-generation cases per frame.
+
+| Native 1080p HD | Matched frames | Dispatch p95, off → on | Guest present-return gap p95, off → on |
+| --- | ---: | ---: | ---: |
+| Control first | 117 | 21.71 → 15.59 ms | 68.12 → 65.21 ms |
+| Candidate first | 102 | 18.53 → 15.41 ms | 76.70 → 67.33 ms |
+
+The warm-resource optimization was enabled in both arms. Normal
+frame-slot waits still dominate the tail in this emulator workload.
+
+The combined untraced release candidate uses app revision `94561491`
+and prepared LibUltraShip tree `b168be622d698c79e174cc3d07f32ed2a2d7e3ba`.
+It includes the combiner key fix, direct warm-resource returns and
+directional lighting reuse. The pinned offline rebuild reproduced the
+NRO and ELF byte for byte in a fresh 803-step build. The package NRO
+has SHA-256
+`1f5934ee74e0aedf1ec9ced4c75f850358ec2f940f9837823ae48c1d85be8c69`.
+The untraced build reached the wide view and opened and closed the
+settings menu at native 720p with stock textures and 1080p with Reloaded
+HD in Ryujinx. Stock-clock 60 FPS remains unverified.
+
 The first fixed 2× Ryujinx baseline covered 120 consecutive producer
 frames per mode with matching scene counts, 7,364 display-list commands
 per frame, and zero shader misses. Dispatch-loop p95 was 10.68 ms at
