@@ -1,0 +1,255 @@
+diff --git a/include/fast/interpreter.h b/include/fast/interpreter.h
+index d5bf66a..7ad0ab1 100644
+--- a/include/fast/interpreter.h
++++ b/include/fast/interpreter.h
+@@ -648,6 +648,10 @@ class Interpreter {
+     // Last lighting/texgen uniforms handed to the backend; a change mid-batch
+     // forces a flush so queued triangles keep their values.
+     LightingUniforms mLatchedLighting{};
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++    // The interpreter and backend still have the current directional light block.
++    bool mDirectionalLightingValid = false;
++#endif
+     // Per-draw vertex-pipeline constants (UV transform, clamp bounds, fog factor
+     // source), latched in GfxSpTri1 with the same flush-on-change rule and copied
+     // into the combiner uniforms at flush time.
+diff --git a/include/ship/resource/Fast3dResourceLoadScope.h b/include/ship/resource/Fast3dResourceLoadScope.h
+new file mode 100644
+index 0000000..a5c4d35
+--- /dev/null
++++ b/include/ship/resource/Fast3dResourceLoadScope.h
+@@ -0,0 +1,20 @@
++#pragma once
++
++namespace Ship {
++
++class Fast3dResourceLoadScope {
++  public:
++    Fast3dResourceLoadScope() : mPrevious(sActive) { sActive = true; }
++    ~Fast3dResourceLoadScope() { sActive = mPrevious; }
++
++    Fast3dResourceLoadScope(const Fast3dResourceLoadScope&) = delete;
++    Fast3dResourceLoadScope& operator=(const Fast3dResourceLoadScope&) = delete;
++
++    static bool Active() { return sActive; }
++
++  private:
++    inline static thread_local bool sActive = false;
++    const bool mPrevious;
++};
++
++} // namespace Ship
+diff --git a/include/ship/resource/ResourceManager.h b/include/ship/resource/ResourceManager.h
+index f02c6e5..5620a32 100644
+--- a/include/ship/resource/ResourceManager.h
++++ b/include/ship/resource/ResourceManager.h
+@@ -448,6 +448,9 @@ class ResourceManager : public Component {
+     std::shared_ptr<ThreadPool> mThreadPool;
+     std::shared_ptr<Keystore> mKeystore;
+
++    std::shared_future<std::shared_ptr<IResource>>
++    QueueResourceLoad(const ResourceIdentifier& identifier, bool loadExact, BS::priority_t priority,
++                      std::shared_ptr<ResourceInitData> initData);
+     std::shared_ptr<ThreadPool> GetThreadPool();
+ };
+ } // namespace Ship
+diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
+index 21a9056..05a0fb0 100644
+--- a/src/fast/interpreter.cpp
++++ b/src/fast/interpreter.cpp
+@@ -32,6 +32,9 @@
+
+ #include "ship/window/gui/Gui.h"
+ #include "ship/resource/ResourceManager.h"
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++#include "ship/resource/Fast3dResourceLoadScope.h"
++#endif
+ #include "ship/resource/archive/ArchiveManager.h"
+ #include "ship/utils/Utils.h"
+ #include "ship/config/ConsoleVariable.h"
+@@ -2413,6 +2416,9 @@ void Interpreter::GfxSpVertex(size_t n_vertices, size_t dest_index, const F3DVtx
+                 CalculateNormalDir(&mRsp->lookat[0], mRsp->current_lookat_coeffs[0]);
+                 CalculateNormalDir(&mRsp->lookat[1], mRsp->current_lookat_coeffs[1]);
+                 mRsp->lights_changed = false;
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++                mDirectionalLightingValid = false;
++#endif
+             }
+
+             d->normal[0] = vn->n[0];
+@@ -2916,7 +2922,12 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+     // Latch lighting/texgen uniforms for the vertex shader. Light directions are
+     // model-space coefficients computed at vertex-load time (CalculateNormalDir);
+     // a change mid-batch flushes the queued triangles first.
+-    if (cc_options & SHADER_OPT(LIGHTING)) {
++    bool updateLighting = (cc_options & SHADER_OPT(LIGHTING)) != 0;
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++    const bool plainDirectional = (cc_options & (SHADER_OPT(POINT_LIGHTING) | SHADER_OPT(TEXGEN))) == 0;
++    updateLighting = updateLighting && !(plainDirectional && mDirectionalLightingValid);
++#endif
++    if (updateLighting) {
+         LightingUniforms lu = {};
+         int numLights = mRsp->current_num_lights - 1;
+         if (numLights < 0) {
+@@ -3011,6 +3022,9 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+             mLatchedLighting = lu;
+         }
+         mRapi->SetLightingUniforms(lu);
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++        mDirectionalLightingValid = plainDirectional;
++#endif
+     }
+
+     // Per-draw vertex-pipeline constants: the UV tile transform and clamp bounds
+@@ -3279,6 +3293,9 @@ void Interpreter::GfxSpMovememF3dex2(uint8_t index, uint8_t offset, const void*
+             if (lightidx >= 0 && lightidx <= MAX_LIGHTS) { // skip lookat
+                 // NOTE: reads out of bounds if it is an ambient light
+                 memcpy(mRsp->current_lights + lightidx, data, sizeof(F3DLight));
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++                mDirectionalLightingValid = false;
++#endif
+             } else if (lightidx < 0) {
+                 memcpy(mRsp->lookat + offset / 24, data, sizeof(F3DLight_t)); // TODO Light?
+             }
+@@ -3306,6 +3323,9 @@ void Interpreter::GfxSpMovememF3d(uint8_t index, uint8_t offset, const void* dat
+         case F3DEX_G_MV_L7:
+             // NOTE: reads out of bounds if it is an ambient light
+             memcpy(mRsp->current_lights + (index - F3DEX_G_MV_L0) / 2, data, sizeof(F3DLight_t));
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++            mDirectionalLightingValid = false;
++#endif
+             break;
+     }
+ }
+@@ -3315,6 +3335,9 @@ void Interpreter::GfxSpMovewordF3dex2(uint8_t index, uint16_t offset, uintptr_t
+         case G_MW_NUMLIGHT:
+             mRsp->current_num_lights = data / 24 + 1; // add ambient light
+             mRsp->lights_changed = true;
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++            mDirectionalLightingValid = false;
++#endif
+             break;
+         case G_MW_FOG:
+             mRsp->fog_mul = (int16_t)(data >> 16);
+@@ -3341,6 +3364,9 @@ void Interpreter::GfxSpMovewordF3d(uint8_t index, uint16_t offset, uintptr_t dat
+             // The 31st bit is a flag that lights should be recalculated
+             mRsp->current_num_lights = (data - 0x80000000U) / 32;
+             mRsp->lights_changed = true;
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++            mDirectionalLightingValid = false;
++#endif
+             break;
+         case G_MW_FOG:
+             mRsp->fog_mul = (int16_t)(data >> 16);
+@@ -6448,6 +6474,9 @@ void Interpreter::SpReset() {
+     mRsp->modelview_matrix_stack_size = 1;
+     mRsp->current_num_lights = 2;
+     mRsp->lights_changed = true;
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++    mDirectionalLightingValid = false;
++#endif
+     mMtxCurrentValid = false;
+     mRsp->lookat[0].dir[0] = 0;
+     mRsp->lookat[0].dir[1] = 127;
+@@ -6477,6 +6506,9 @@ void Interpreter::Init(class GfxWindowBackend* wapi, class GfxRenderingAPI* rapi
+                        std::shared_ptr<Ship::ResourceManager> resourceManager) {
+     mWapi = wapi;
+     mRapi = rapi;
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++    mDirectionalLightingValid = false;
++#endif
+     mResourceManager = std::move(resourceManager);
+     sResourceManager = mResourceManager;
+     mConsoleVariable = std::move(consoleVariable);
+@@ -6763,25 +6795,30 @@ void Interpreter::Run(Gfx* commands, const std::unordered_map<Mtx*, MtxF>& mtx_r
+     mRenderingState.scissor = {};
+
+     auto dbg = mGfxDebugger;
+-    g_exec_stack.start((F3DGfx*)commands);
+-    while (!g_exec_stack.cmd_stack.empty()) {
+-        auto cmd = g_exec_stack.cmd_stack.top();
+-
+-        if (dbg->IsDebugging()) {
+-            g_exec_stack.gfx_path.push_back(cmd);
+-            if (dbg->HasBreakPoint(g_exec_stack.gfx_path)) {
+-                // On a breakpoint with the active framebuffer still set, we need to reset back to prevent
+-                // soft locking the renderer
+-                if (mFbActive) {
+-                    mFbActive = 0;
+-                    mRapi->StartDrawToFramebuffer(mRendersToFb ? mGameFb : 0, 1);
+-                }
++    {
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++        Ship::Fast3dResourceLoadScope resources;
++#endif
++        g_exec_stack.start((F3DGfx*)commands);
++        while (!g_exec_stack.cmd_stack.empty()) {
++            auto cmd = g_exec_stack.cmd_stack.top();
++
++            if (dbg->IsDebugging()) {
++                g_exec_stack.gfx_path.push_back(cmd);
++                if (dbg->HasBreakPoint(g_exec_stack.gfx_path)) {
++                    // On a breakpoint with the active framebuffer still set, we need to reset back to prevent
++                    // soft locking the renderer
++                    if (mFbActive) {
++                        mFbActive = 0;
++                        mRapi->StartDrawToFramebuffer(mRendersToFb ? mGameFb : 0, 1);
++                    }
+
+-                break;
++                    break;
++                }
++                g_exec_stack.gfx_path.pop_back();
+             }
+-            g_exec_stack.gfx_path.pop_back();
++            gfx_step();
+         }
+-        gfx_step();
+     }
+
+     Flush();
+diff --git a/src/ship/resource/ResourceManager.cpp b/src/ship/resource/ResourceManager.cpp
+index 8675cdb..d27338a 100644
+--- a/src/ship/resource/ResourceManager.cpp
++++ b/src/ship/resource/ResourceManager.cpp
+@@ -1,4 +1,7 @@
+ #include "ship/resource/ResourceManager.h"
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++#include "ship/resource/Fast3dResourceLoadScope.h"
++#endif
+ #include <spdlog/spdlog.h>
+ #include <nlohmann/json.hpp>
+ #include "ship/resource/File.h"
+@@ -222,6 +225,12 @@ ResourceManager::LoadResourceAsync(const ResourceIdentifier& identifier, bool lo
+         return promise->get_future().share();
+     }
+
++    return QueueResourceLoad(identifier, loadExact, priority, initData);
++}
++
++std::shared_future<std::shared_ptr<IResource>>
++ResourceManager::QueueResourceLoad(const ResourceIdentifier& identifier, bool loadExact, BS::priority_t priority,
++                                   std::shared_ptr<ResourceInitData> initData) {
+     return GetThreadPool()->Get()->submit_task(
+         [this, identifier, loadExact, initData]() -> std::shared_ptr<IResource> {
+             return LoadResourceProcess(identifier, loadExact, initData);
+@@ -237,7 +246,18 @@ ResourceManager::LoadResourceAsync(const std::string& filePath, bool loadExact,
+
+ std::shared_ptr<IResource> ResourceManager::LoadResource(const ResourceIdentifier& identifier, bool loadExact,
+                                                          std::shared_ptr<ResourceInitData> initData) {
+-    auto resource = LoadResourceAsync(identifier, loadExact, BS::pr::highest, initData).get();
++    std::shared_ptr<IResource> resource;
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++    if (Fast3dResourceLoadScope::Active() && !OtrSignatureCheck(identifier.Path.c_str())) {
++        if (auto cached = GetCachedResource(identifier, loadExact)) {
++            return cached;
++        }
++        resource = QueueResourceLoad(identifier, loadExact, BS::pr::highest, initData).get();
++    } else
++#endif
++    {
++        resource = LoadResourceAsync(identifier, loadExact, BS::pr::highest, initData).get();
++    }
+     if (resource == nullptr) {
+         SPDLOG_TRACE("Failed to load resource file at path {}", identifier.Path);
+     }

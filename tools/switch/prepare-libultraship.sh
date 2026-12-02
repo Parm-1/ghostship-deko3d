@@ -45,11 +45,14 @@ if [[ $mode == deko3d ]]; then
         src/fast/backends/gfx_deko3d.cpp
     git -C "$staging" apply --index "$patch"
 fi
+git -C "$staging" apply --index "$recipe_dir/libultraship-combiner-key.patch"
+if [[ $mode == deko3d ]]; then
+    git -C "$staging" apply --index "$recipe_dir/libultraship-deko3d-fast3d.patch"
+fi
 if [[ ${3:-} == trace ]]; then
     git -C "$staging" apply --index "$recipe_dir/libultraship-switch-trace.patch"
     git -C "$staging" apply --index "$recipe_dir/libultraship-$mode-trace.patch"
 fi
-git -C "$staging" apply --index "$recipe_dir/libultraship-combiner-key.patch"
 git -C "$staging" diff --exit-code
 
 # Publish the prepared directory only after the complete patch applies.
