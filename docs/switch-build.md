@@ -15,6 +15,12 @@ with the Switch platform patch. The deko3d overlay uses Shipwright-NX's pinned
 LibUltraShip renderer at `90af8e5d52e0999048d5a24256c2d242e5a3a4bc`.
 [Switch platform source](https://github.com/Net64DD/libultraship/commit/151ede25831a82e25ff8a8532326646836acb80c) · [deko3d donor](https://github.com/MintCarasique/libultraship-nx/tree/90af8e5d52e0999048d5a24256c2d242e5a3a4bc)
 
+Both renderers apply the shared combiner-key repair. The standard deko3d
+recipe applies the measured warm-resource and directional lighting paths.
+With application source `cd2b4e7a1565ab9ea2980b80445b64611389ae1c`, the
+untraced deko3d tree is `b168be622d698c79e174cc3d07f32ed2a2d7e3ba` and
+the untraced OpenGL tree is `6517d70cc82c3a3448eaa5d061b572e31afd888c`.
+
 ```bash
 renderer=deko3d
 binary_dir=build-switch-$renderer
@@ -83,11 +89,14 @@ Launch in full-memory Homebrew Menu mode.
 
 For the hardware comparison, use the same game archive and settings on both
 builds. Select 60 FPS, enable VSync and use 1× internal resolution with low
-resolution mode off and MSAA at 1×. Use 1× Object Draw Distance and leave
-Disable Draw Distance and Use Alternate Assets off for the standard-content
-routes. In Settings under General and Hardware, select Stock Performance
-explicitly, even if the menu already displays it. Disable external clock
-overrides. Verify the clocks, resolutions and frame cadence on the console.
+resolution mode off and MSAA at 1×. Keep full render distance for the
+acceptance runs. The existing Disable Draw Distance option can exercise
+the stress workload while the presentation-only path still needs work.
+Leave Use Alternate Assets off in the standard-texture runs. For the
+separate docked HD workload, enable Alternate Assets and Disable LoD.
+In Settings under General and Hardware, select Stock Performance explicitly,
+even if the menu already displays it. Disable external clock overrides.
+Verify the clocks, resolutions and frame cadence on the console.
 
 ### Optional deko3d startup shader cache
 
@@ -137,7 +146,7 @@ physical output size for each pair, 1280×720 in handheld mode and 1920×1080
 docked. Disable external clock overrides and record the stock CPU, GPU and EMC
 profiles for the console and mode before inspecting candidate results.
 
-Use these four routes in both modes. For steady-state scoring, repeat each
+Use these routes in both modes. For steady-state scoring, repeat each
 route twice per renderer with warm caches after ten minutes of continuous
 play. Keep the same save and repeat the same controller input sequence for
 each pair. Each window begins at the route's cue and lasts 30 seconds of
@@ -150,6 +159,7 @@ capture.
 | Title and file select | Start at the first fully visible title screen. Press Start at five seconds and leave the file menu visible. |
 | Castle grounds | Start at the first controllable frame outside the castle on a loaded save. Take the path from the spawn point to the front door, turn before entering, and return to the spawn point. |
 | Bob-omb Battlefield | Start at the first controllable frame after course entry. Cross the first bridge along the ground route, then return toward the spawn point. |
+| Wide Bob-omb Battlefield view | Use the same save and manual-camera preset. At the spawn point, tilt the camera up to the elevated view and start once it settles. Hold the camera and Mario still for the 30-second window. |
 | Bowser in the Dark World | Start at the first controllable frame after entering. Advance to the first flame and moving-platform section and keep the route and camera sequence consistent. |
 
 Run the same routes once with fresh test directories to measure startup, shader
@@ -252,6 +262,17 @@ has SHA-256
 The untraced build reached the wide view and opened and closed the
 settings menu at native 720p with stock textures and 1080p with Reloaded
 HD in Ryujinx. Stock-clock 60 FPS remains unverified.
+
+The canonical deko3d and OpenGL Release pair was built offline from
+`cd2b4e7a` with identical application sources and dependency inputs.
+Both builds retain `-fno-strict-aliasing` on all 111 game C units. The
+canonical deko3d NRO matches the tested combined candidate after
+replacing its embedded source revision and the two build ID copies.
+Both packaged binaries reached title, selector, the wide Bob-omb
+Battlefield view and the Minus menu at native 720p in isolated Ryujinx.
+A second fresh offline OpenGL build reproduced the NRO, ELF and compile
+commands byte for byte. The two runtime checks establish launch and
+renderer compatibility on that route.
 
 The first fixed 2× Ryujinx baseline covered 120 consecutive producer
 frames per mode with matching scene counts, 7,364 display-list commands
