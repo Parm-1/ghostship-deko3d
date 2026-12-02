@@ -290,6 +290,18 @@ and reports loop time and Fast3D wall time outside the normal slot
 wait. Review the matched camera view and command counts across arms
 before comparing the results.
 
+The separate release-mode candidate uses the same scoped acquisition
+without trace instrumentation. A fresh, network-disabled build from
+the pinned 94561491 app source, LibUltraShip overlay and dependency
+sources reproduced its NRO and ELF byte for byte. The rebuilt NRO
+also matched the candidate ZIP. The packaged build reached the elevated
+Bob-omb view and returned from Settings in both Ryujinx display modes.
+In a matched 720p Ryujinx audio smoke, the candidate and release control
+produced stereo 48 kHz audio at the title and in Bob-omb Battlefield.
+The candidate had no full-scale samples in those windows and no more
+than 60 ms of quiet audio at the test threshold. Game speed and physical
+audio still need a stock-clock V1 run.
+
 ### Display evidence
 
 Capture the physical output with a refresh-resolved method. For direct HDMI
