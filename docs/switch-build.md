@@ -161,15 +161,32 @@ each transition.
 
 ### Bottleneck improvement target
 
-Use the matched stock-clock OpenGL baseline to identify the largest measured
-bottleneck affecting frame delivery. Record the route, measurement window,
-workload, timing source and aggregation before changing the candidate. Separate
-cold stalls from steady-state frame work, and account for overlapping intervals
-so time spent waiting is counted once. Measure the same work on the candidate.
-The target is at least 100× less time in that bottleneck. Report the absolute
-times and the change in whole-frame timing, visible stalls and missed
-refreshes. Keep the native-resolution 60 FPS and correctness criteria for the
-full comparison.
+The current development objective is broad default visibility with less
+pop-in at the lowest repeatable frame time, without requiring the player
+to tune a draw-distance slider. The wide Bob-omb Battlefield view at 2×
+Object Draw Distance with normal culling is a visibility reference.
+Measure improvements at native 720p and 1080p in isolated Ryujinx runs
+with the same visible content and 30 Hz logic with 60 FPS interpolation.
+Use 8.33 ms p95 producer work as a stretch reference. Independently
+verify 60 Hz display cadence at stock clocks on the physical V1 Switch.
+
+The first fixed 2× Ryujinx baseline covered 120 consecutive producer
+frames per mode with matching scene counts, 7,364 display-list commands
+per frame, and zero shader misses. Dispatch-loop p95 was 10.68 ms at
+720p and 11.70 ms at 1080p. Normal slot-wait p95 was 23.96 and 59.72 ms,
+respectively. The slot-wait values describe the emulator's producer
+timing. In both modes, a draw attribution probe counted 227 draws
+and 3,199 triangles per frame. A dirty texture triggered 157 of those
+draw submissions. The count includes necessary changes in texture
+state and bounds the opportunity for merging. Preserve draw order and
+verify the live binding and later state changes before skipping a split.
+
+Record the route, measurement window, workload, timing source and
+aggregation before changing the candidate. Separate cold stalls from
+steady-state frame work and account for overlapping intervals. Measure
+the same work on the candidate and report absolute times, the reduction
+in the targeted cost, and the change in whole-frame timing. Compare
+visible stalls and missed refreshes during physical qualification.
 
 Keep OpenGL as the pinned reference. For an individual deko3d optimization,
 use the same deko3d build without that change as the control.
