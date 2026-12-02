@@ -163,8 +163,10 @@ each transition.
 
 The current development objective is broad default visibility with less
 pop-in at the lowest repeatable frame time, without requiring the player
-to tune a draw-distance slider. The wide Bob-omb Battlefield view at 2×
-Object Draw Distance with normal culling is a visibility reference.
+to tune a draw-distance slider. Use the wide Bob-omb Battlefield view
+with Disable Draw Distance on as the primary stress workload. Preserve
+full object visibility in that comparison. Use 2× with normal culling
+as a secondary workload.
 Measure improvements at native 720p and 1080p in isolated Ryujinx runs
 with the same visible content and 30 Hz logic with 60 FPS interpolation.
 Use 8.33 ms p95 producer work as a stretch reference. Independently
@@ -180,6 +182,21 @@ and 3,199 triangles per frame. A dirty texture triggered 157 of those
 draw submissions. The count includes necessary changes in texture
 state and bounds the opportunity for merging. Preserve draw order and
 verify the live binding and later state changes before skipping a split.
+
+With Disable Draw Distance on, the same elevated view produced 519–520
+draws at 720p and 518–531 at 1080p. Dirty textures triggered about 368
+and 372 draws per frame, respectively. Dispatch-loop p95 was 22.60 ms
+in both emulator runs. Keep the full-visibility workload in the paired
+optimization, and match frame work before comparing time.
+
+The first guarded batching candidate preserved 6,168 triangles and
+16,796 display-list commands per matched frame in two 720p Ryujinx
+comparisons with the full distance cutoff disabled. It reduced
+interpreter draw submissions from 519 to 354–355. Dispatch p95 rose
+from 19.13 to 21.15 ms and from 19.12 to 21.08 ms. Guest present-return
+p95 rose from 39.40 to 42.92 ms and from 40.69 to 42.89 ms. Keep this
+implementation experimental. Future batching changes need a cheaper
+way to establish compatible state before carrying a batch forward.
 
 Record the route, measurement window, workload, timing source and
 aggregation before changing the candidate. Separate cold stalls from
