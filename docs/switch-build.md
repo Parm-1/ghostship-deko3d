@@ -252,6 +252,20 @@ or texture-generation cases per frame.
 The warm-resource optimization was enabled in both arms. Normal
 frame-slot waits still dominate the tail in this emulator workload.
 
+A follow-up cached the latched texture-coordinate transform and clamp
+values. Review found that deko3d can report an active texture slot
+whose dimensions Fast3D did not resolve for a two-cycle combiner.
+The revised diagnostic bypassed reuse in that case and cleared its
+cache key. The existing calculation remains a separate concern.
+
+In two matched, opposite-order native 1080p HD comparisons, the cache
+reused calculations on 4,985 of 6,168 triangles per frame. Both runs
+preserved 519 draws and exact flush reasons, with unchanged lighting
+work. Dispatch p95 moved from 15.22 to 15.34 ms and from 15.20 to
+15.38 ms. Guest present-return p95 moved from 68.23 to 69.69 ms and
+from 69.03 to 69.58 ms. Keep the UV cache experimental. Reuse in this
+form did not improve frame time.
+
 The combined untraced release candidate uses app revision `94561491`
 and prepared LibUltraShip tree `b168be622d698c79e174cc3d07f32ed2a2d7e3ba`.
 It includes the combiner key fix, direct warm-resource returns and
