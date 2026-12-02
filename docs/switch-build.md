@@ -198,6 +198,14 @@ p95 rose from 39.40 to 42.92 ms and from 40.69 to 42.89 ms. Keep this
 implementation experimental. Future batching changes need a cheaper
 way to establish compatible state before carrying a batch forward.
 
+The dispatch regression appears in both key and midpoint frames, with
+the normal slot fence excluded. A follow-up kept all 519 draws and
+6,168 triangles, executed the same eligibility checks, and disabled
+merging. The guard-only dispatch p95 moved from 24.90 to 20.04 ms in
+the first order and from 19.45 to 20.71 ms in reverse. That comparison
+does not isolate a repeatable guard cost. Profile work inside the
+larger draw submissions before deciding whether to cache the guards.
+
 Record the route, measurement window, workload, timing source and
 aggregation before changing the candidate. Separate cold stalls from
 steady-state frame work and account for overlapping intervals. Measure
