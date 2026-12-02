@@ -49,6 +49,7 @@ if [[ ${3:-} == trace ]]; then
     git -C "$staging" apply --index "$recipe_dir/libultraship-switch-trace.patch"
     git -C "$staging" apply --index "$recipe_dir/libultraship-$mode-trace.patch"
 fi
+git -C "$staging" apply --index "$recipe_dir/libultraship-combiner-key.patch"
 git -C "$staging" diff --exit-code
 
 # Publish the prepared directory only after the complete patch applies.

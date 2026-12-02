@@ -1,0 +1,26 @@
+diff --git a/include/fast/interpreter.h b/include/fast/interpreter.h
+index 4a2fe13..28a0be1 100644
+--- a/include/fast/interpreter.h
++++ b/include/fast/interpreter.h
+@@ -110,7 +110,6 @@ enum class ShaderOpts {
+ struct ColorCombinerKey {
+     uint64_t combine_mode;
+     uint64_t options;
+-    uint64_t shader_id;
+
+ #ifdef __cplusplus
+     auto operator<=>(const ColorCombinerKey&) const = default;
+diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
+index 743c316..5e7f34b 100644
+--- a/src/fast/interpreter.cpp
++++ b/src/fast/interpreter.cpp
+@@ -2868,8 +2868,6 @@ void Interpreter::GfxSpTri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx
+         cc_options |= i == 0 ? SHADER_OPT(TEXEL0_PALETTE) : SHADER_OPT(TEXEL1_PALETTE);
+     }
+
+-    ColorCombinerKey key;
+-    key.combine_mode = mRdp->combine_mode;
+-    key.options = cc_options;
++    const ColorCombinerKey key{ .combine_mode = mRdp->combine_mode, .options = cc_options };
+
+     ColorCombiner* comb = LookupOrCreateColorCombiner(key);

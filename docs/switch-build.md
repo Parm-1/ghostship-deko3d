@@ -161,33 +161,42 @@ each transition.
 
 ### Bottleneck improvement target
 
-The target is a fresh frame on every 60 Hz refresh at native docked
-1920×1080 on a stock-clock V1 Switch. Run with the HD texture pack,
-Disable Draw Distance, Disable LOD and effective anti-aliasing enabled
-together. Keep 30 Hz game logic with 60 FPS interpolation. Verify stock
-clocks, normal game speed and audio, and measure cold pack and shader
-stalls separately from warmed cadence.
+The target is a fresh frame on every 60 Hz refresh on a stock-clock V1
+Switch at native 1280×720 handheld and 1920×1080 docked with Disable Draw
+Distance enabled. Also qualify the same cadence at native docked 1080p
+with the pinned HD pack and Disable LOD enabled. Keep 30 Hz game logic
+with 60 FPS interpolation. Verify stock clocks, normal game speed and
+audio, and measure cold pack and shader stalls separately from warmed
+cadence. Anti-aliasing experiments and custom visual shaders follow
+performance qualification.
+
+Treat 1:1 gameplay as an acceptance requirement. Rendering at 60 FPS
+must leave the original 30 Hz simulation intact. Compare matched inputs
+and initial saves across logic ticks, including movement, collision,
+interactions and timing-sensitive events. Check elapsed game speed and
+audio separately from the display cadence. Matching draw counts alone
+cannot establish gameplay equivalence.
+
+The existing Disable Draw Distance enhancement overrides object range
+events that also control spawning and behavior. Use it as a stress
+setting for the historical renderer profiles below. To meet the
+gameplay criterion, keep stock spawn, update, collision and interaction
+rules and extend distance only for presentation. An entity that has
+yet to spawn has no live pose to draw.
 
 Disable LOD refers to distance-based geometry changes. Keep texture
 mip filtering to control sparkle in distant HD surfaces. Use the wide
 Bob-omb Battlefield view, castle grounds and a demanding effects or area
-transition for paired runs. Pin the pack and anti-aliasing configuration
-alongside the build, compare the same camera and scene work, and verify
-reduced edge shimmer, no geometry LOD swaps and zero missed refreshes
-in the declared warmed windows. Isolated Ryujinx runs guide development.
-The 720p and stock-texture comparisons below are earlier diagnostic
-workloads. Original optional shader effects can be evaluated against
-the same visual and frame-time requirements once the base configuration
-passes.
+transition for paired runs. Pin the pack alongside the build, compare the
+same camera and scene work, and verify no geometry LOD swaps for the HD
+workload and zero missed refreshes in all declared warmed windows.
+Isolated Ryujinx runs guide development.
 
 Use SM64 Reloaded v2.6.0 HD for the initial quality baseline. The
 tested local archive has SHA-256
 `ff6c64789aeed4076b547b5b1a6216d1babec3460f51c16de60325daabdb5fa7`.
-Enable Use Alternate Assets. At present, deko3d clamps MSAA to 1×.
-For a lightweight edge-smoothing experiment, compare direct rendering,
-an identity composite at native resolution and the same composite with
-an edge filter applied only to the game image. Include stationary HD
-detail and a repeatable camera pan to check sharpness and shimmer.
+Enable Use Alternate Assets. Keep deko3d's existing single-sample
+rendering for the performance comparison.
 
 A native 1080p Ryujinx reference with the pinned HD pack, Disable Draw
 Distance and Disable LOD reached the elevated course view before adding
@@ -197,6 +206,25 @@ frames starting at the captured marker, Fast3D dispatch p95 was 18.58 ms
 and normal frame-slot wait p95 was 48.12 ms. Guest present-return gap
 p95 was 69.80 ms. The window had zero shader-cache misses. These are
 single-run producer timings for the HD reference.
+
+Two HD resource-cache pairs rejected exact draw-flush agreement. Across
+193 and 188 frames with the same scene, command, draw and triangle
+counts, 48 draws shifted from a combiner flush to a dirty-texture flush
+in every frame with the resource change enabled. The linked AArch64
+code wrote two fields of the combiner cache key and compared a third
+uninitialized field. Shader identifiers already occupy bits in the
+options field. The shared Switch patch removes the unused field and
+initializes the two actual key inputs at construction.
+
+The repaired trace build matched 127 and 126 native docked HD frames in
+opposite orders, including exact draw-flush reasons. Each frame used
+16,796 commands, 6,168 triangles and 519 draws. The direct warm-resource
+path bypassed 1,257 ready futures per frame. Dispatch p95 fell from
+25.06 to 20.14 ms and from 24.20 to 18.48 ms. Guest present-return gap
+p95 fell from 74.26 to 69.84 ms and from 68.13 to 67.71 ms. The shared
+patch prepared OpenGL and deko3d release and trace trees offline.
+These results cover the visual and timing comparison in Ryujinx.
+Gameplay equivalence and stock-clock cadence remain open.
 
 The first fixed 2× Ryujinx baseline covered 120 consecutive producer
 frames per mode with matching scene counts, 7,364 display-list commands
@@ -543,9 +571,9 @@ on the V1 before interpreting physical waits.
 
 ## Public Switch release
 
-The release target is Ghostship deko3d with the full-quality docked
-configuration and cadence criteria above. Keep the build pins and play
-routes. Compare against both the
+The release target is Ghostship deko3d with the handheld, docked and
+docked HD cadence criteria above. Keep the build pins and play routes.
+Compare against both the
 pinned OpenGL control and the newest Harbour Masters release that provides
 a Switch binary. Record the public archive and NRO hashes alongside the
 comparison. As of December 1, 2026, the official 2.0.0 release provides a
