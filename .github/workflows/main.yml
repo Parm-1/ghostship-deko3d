@@ -315,9 +315,18 @@ jobs:
           key: ios-deps-${{ hashFiles('CMakeLists.txt', 'libultraship/CMakeLists.txt', '.gitmodules') }}
           restore-keys: |
             ios-deps-
+      - name: Fetch pinned nlohmann/json source
+        run: |
+          archive="$RUNNER_TEMP/nlohmann-json.tar.gz"
+          curl -fsSL --retry 3 https://codeload.github.com/nlohmann/json/tar.gz/55f93686c01528224f448c19128836e7df245f72 -o "$archive"
+          printf '%s  %s\n' 67f4cdd9ca930c9c1e130af4a437c7fc98fab77a2846fc2d2a14b4943831f8ef "$archive" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/nlohmann-json"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/nlohmann-json" --strip-components=1
       - name: Build (unsigned, device arm64)
         run: |
-          cmake -S . -B build-ios -G Xcode -DIOS=ON -DPLATFORM=OS64 -DCMAKE_BUILD_TYPE=Release -DIOS_SIGNING=OFF -DPython3_EXECUTABLE=$(which python3)
+          cmake -S . -B build-ios -G Xcode -DIOS=ON -DPLATFORM=OS64 -DCMAKE_BUILD_TYPE=Release \
+            -DIOS_SIGNING=OFF -DPython3_EXECUTABLE="$(which python3)" \
+            -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON="$RUNNER_TEMP/nlohmann-json"
           # --target Ghostship skips dependency side-targets (zlib examples, TorchExternal)
           cmake --build build-ios --config Release --target Ghostship -- CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
       - name: Package unsigned IPA
