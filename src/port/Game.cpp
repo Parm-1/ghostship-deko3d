@@ -2,9 +2,9 @@
 
 #include <fast/interpreter.h>
 #include "Engine.h"
-#include "fast/current_phase_witness.h"
 #include "OwnedGraphicsFrame.h"
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#include "fast/current_phase_witness.h"
 #include "GraphicsFrameSchedule.h"
 #include <libultraship/bridge/gfxdebuggerbridge.h>
 #include <ship/log/Logger.h>
@@ -199,7 +199,7 @@ extern "C" void exec_display_list(SPTask* spTask) {
 }
 
 void push_frame() {
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     if (gPhaseWitnessEnabled) {
         PhaseWitnessBeginPush();
     }
@@ -216,15 +216,15 @@ void push_frame() {
 #else
     GameEngine::EndAudioFrame();
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     PhaseWitnessMark(PhaseAudioReady, 0, 0);
 #endif
     GameEngine::Instance->StartFrame();
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     PhaseWitnessMark(PhaseAppReady, 0, 0);
 #endif
     thread5_iteration();
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     if (gPhaseWitnessEnabled) {
         PhaseWitnessFinishPush();
     }
@@ -280,7 +280,7 @@ int main(int argc, char* argv[]) {
     audio_init();
     sound_init();
     thread5_game_loop();
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     PhaseWitnessStart();
 #endif
     while (WindowIsRunning()) {
@@ -289,7 +289,7 @@ int main(int argc, char* argv[]) {
 #ifdef GHOSTSHIP_SWITCH_TRACE
     SwitchTraceStop();
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     PhaseWitnessStop();
 #endif
     GameEngine::Instance->Destroy();

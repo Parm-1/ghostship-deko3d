@@ -2,7 +2,9 @@
 #include "port/SwitchTrace.h"
 #endif
 #include <libultraship.h>
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
 #include "fast/current_phase_witness.h"
+#endif
 
 #include "sm64.h"
 #include "gfx_dimensions.h"
@@ -840,7 +842,7 @@ void thread5_iteration(void){
 #ifdef GHOSTSHIP_SWITCH_TRACE
     SwitchTraceLogicBegin();
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     PhaseWitnessMark(PhaseLogicBegin, 0, 0);
 #endif
     FrameInterpolation_StartRecord();
@@ -895,11 +897,11 @@ void thread5_iteration(void){
 #ifdef GHOSTSHIP_SWITCH_TRACE
             SwitchTraceLogicTick();
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
             PhaseWitnessMark(PhaseTickBegin, 0, 0);
 #endif
             addr = level_script_execute(addr);
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
             PhaseWitnessMark(PhaseTickEnd, 0, 0);
 #endif
             CVarSetInteger("gFrameAdvanceTick", 0);
@@ -908,11 +910,11 @@ void thread5_iteration(void){
 #ifdef GHOSTSHIP_SWITCH_TRACE
         SwitchTraceLogicTick();
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
         PhaseWitnessMark(PhaseTickBegin, 0, 0);
 #endif
         addr = level_script_execute(addr);
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
         PhaseWitnessMark(PhaseTickEnd, 0, 0);
 #endif
     }
@@ -925,7 +927,7 @@ void thread5_iteration(void){
 #ifdef GHOSTSHIP_SWITCH_TRACE
     SwitchTraceLogicEnd();
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     PhaseWitnessMark(PhaseLogicEnd, 0, 0);
 #endif
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)

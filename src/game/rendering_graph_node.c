@@ -1,5 +1,7 @@
 #include <libultra/types.h>
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
 #include "fast/current_phase_witness.h"
+#endif
 
 #include "area.h"
 #include "game/game_values.h"
@@ -1251,7 +1253,7 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
         sGeoObjectsInView = 0;
         sGeoDisplayListAppends = 0;
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
         PhaseWitnessMark(PhaseGeoBegin, 0, 0);
 #endif
 #if defined(__SWITCH__) && !defined(ENABLE_SCRIPTING)
@@ -1302,7 +1304,7 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
 #if defined(__SWITCH__) && !defined(ENABLE_SCRIPTING)
         FrameInterpolation_EndSceneRecording();
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
         PhaseWitnessMark(PhaseGeoEnd, 0, 0);
 #endif
 #ifdef GHOSTSHIP_SWITCH_TRACE

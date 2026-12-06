@@ -491,8 +491,8 @@ MtxF* Matrix_GetCurrent() {
 struct InterpolateCtx {
     float step;
     float w;
-    Fast::MatrixReplacements mtx_replacements;
-    Fast::DisplayListReplacements dl_replacements;
+    decltype(FrameInterpolationResult::mtx) mtx_replacements;
+    decltype(FrameInterpolationResult::dl) dl_replacements;
     MtxF tmp_mtxf, tmp_mtxf2;
     Mat3 tmp_mat3;
     Vec3f tmp_vec3f, tmp_vec3f2;

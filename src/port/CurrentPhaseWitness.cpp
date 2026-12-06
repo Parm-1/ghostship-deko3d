@@ -1,6 +1,6 @@
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
 #include "fast/current_phase_witness.h"
 
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
 #include <array>
 #include <cstdio>
 #include <switch.h>

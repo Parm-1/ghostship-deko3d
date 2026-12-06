@@ -1,7 +1,9 @@
 #include "Engine.h"
 #include "GraphicsFrameSchedule.h"
 #include "OwnedGraphicsFrame.h"
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
 #include "fast/current_phase_witness.h"
+#endif
 #ifdef GHOSTSHIP_SWITCH_TRACE
 #include "SwitchTrace.h"
 #endif
@@ -2125,7 +2127,7 @@ void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolation
             ShipCompat::GetResourceManager()->CloseCcmTextureReadiness("draw_unavailable");
         }
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
         PhaseWitnessMark(PhaseNoWindow, 0, 0);
 #endif
         return;
@@ -2138,11 +2140,11 @@ void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolation
 #endif
 
     // Process window events for resize, mouse, keyboard events
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     PhaseWitnessMark(PhaseEventsBegin, 0, 0);
 #endif
     wnd->HandleEvents();
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     PhaseWitnessMark(PhaseEventsEnd, 0, 0);
 #endif
 
@@ -2171,7 +2173,7 @@ void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolation
 #ifdef GHOSTSHIP_SWITCH_TRACE
         SwitchTraceSetKeyFrame(r.isKeyFrame);
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
         if (gPhaseWitnessEnabled) {
             gPhaseWitnessSlot = static_cast<uint16_t>(interpreter->mInterpolationIndex);
             PhaseWitnessRecord(PhaseSlotBegin, 0, 0);
@@ -2206,7 +2208,7 @@ void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolation
             ownedFrame->renderedOwnedSnow |= r.usedOwnedSnowSource;
         }
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
         if (gPhaseWitnessEnabled) {
             PhaseWitnessRecord(PhaseSlotEnd, rendered, 0);
         }
@@ -2254,7 +2256,7 @@ GraphicsFrameSchedule::GraphicsFrameSchedule(OwnedGraphicsFrame& ownedFrame)
 
 GraphicsFrameSchedule::GraphicsFrameSchedule(Gfx* commands, [[maybe_unused]] OwnedGraphicsFrame* ownedFrame)
     : mCommands(commands), mOwnedFrame(ownedFrame) {
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     if (gPhaseWitnessEnabled) {
         PhaseWitnessBeginSchedule();
     }
@@ -2288,7 +2290,7 @@ GraphicsFrameSchedule::GraphicsFrameSchedule(Gfx* commands, [[maybe_unused]] Own
 #ifdef GHOSTSHIP_SWITCH_TRACE
             const SwitchTraceSpan interpolating("interp_begin", "interp_end", time, next_original_frame);
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
             PhaseWitnessMark(PhaseInterpBegin, time, next_original_frame);
 #endif
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
@@ -2316,7 +2318,7 @@ GraphicsFrameSchedule::GraphicsFrameSchedule(Gfx* commands, [[maybe_unused]] Own
 #else
             mSlots.push_back(FrameInterpolation_Interpolate((float)time / next_original_frame));
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
             PhaseWitnessMark(PhaseInterpEnd, time, next_original_frame);
             PhaseWitnessMark(PhaseGeneratedMidpoint, mSlots.size() - 1, 0);
 #endif
@@ -2327,7 +2329,7 @@ GraphicsFrameSchedule::GraphicsFrameSchedule(Gfx* commands, [[maybe_unused]] Own
                 ++ownedFrame->original;
             }
 #endif
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
             PhaseWitnessMark(PhaseGeneratedOriginal, mSlots.size() - 1, 0);
 #endif
 #ifdef GHOSTSHIP_SWITCH_TRACE
@@ -2356,7 +2358,7 @@ void GraphicsFrameSchedule::Consume() {
     GameEngine::RunCommands(mCommands, mSlots, mOwnedFrame);
 
     sLastScheduledFps = mScheduledFps;
-#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     if (gPhaseWitnessEnabled) {
         PhaseWitnessFinishSchedule();
     }

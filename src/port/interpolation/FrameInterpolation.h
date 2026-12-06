@@ -5,15 +5,24 @@
 #include "types.h"
 
 #ifdef __cplusplus
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
 #include "fast/interpolation_replacements.h"
+#else
+#include <unordered_map>
+#endif
 #include "port/CoreMath.h"
 
 union Gfx;
 class OwnedSnowInterpolationSource;
 
 struct FrameInterpolationResult {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
     Fast::MatrixReplacements mtx;
     Fast::DisplayListReplacements dl;
+#else
+    std::unordered_map<Mtx*, MtxF> mtx;
+    std::unordered_map<Gfx*, Gfx*> dl;
+#endif
 #ifdef GHOSTSHIP_SWITCH_TRACE
     bool isKeyFrame = false;
 #elif defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
