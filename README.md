@@ -1,112 +1,44 @@
-# Ghostship
+# Ghostship deko3d for Nintendo Switch
 
-## Nintendo Switch fork
+A Nintendo Switch fork of [HarbourMasters' Ghostship](https://github.com/HarbourMasters/Ghostship) with a native deko3d renderer tuned for stock Switch clocks. The release defaults to **unlimited draw distance and disabled model LODs**, including when using the optional **SM64 Reloaded HD** texture pack.
 
-[Download the Switch deko3d release](https://github.com/Parm-1/ghostship-deko3d/releases/tag/switch-deko3d-3.0.0-r1) or follow the [Switch source build guide](docs/switch-build.md). The native deko3d renderer improves performance with unlimited draw distance and disabled LODs, including with optional SM64 Reloaded HD textures. The release installs to a separate SD-card folder and includes an optional subtle CRT filter.
+[**Download the latest Switch release**](https://github.com/Parm-1/ghostship-deko3d/releases/latest) · [Build from source](docs/switch-build.md)
 
-Use Ghostship 3.0.0 on a desktop to generate an `sm64.o2r` from your own supported game dump. The ZIP includes homebrew and application support files. The game archive and optional [SM64 Reloaded textures](https://github.com/GhostlyDark/SM64-Reloaded/releases/tag/v2.6.0) are supplied separately.
+## Install on Switch
 
-The desktop project is maintained by [HarbourMasters](https://github.com/HarbourMasters/Ghostship).
+1. Download the Switch ZIP from Releases and extract it to the root of your SD card. The release installs into its own `switch/ghostship-deko3d/` directory.
+2. Run [Ghostship 3.0.0 on a desktop](https://github.com/HarbourMasters/Ghostship/releases/tag/3.0.0) with your own supported US or Japanese Super Mario 64 dump to generate `sm64.o2r`. Copy `sm64.o2r` alongside `switch/ghostship-deko3d/Ghostship.nro`. If the Switch reports an outdated archive, regenerate it with the desktop version above.
+3. Open `Ghostship.nro` from full-memory Homebrew Menu. If you use title takeover, hold **R** while launching an installed game to open Homebrew Menu.
+4. To move an existing save, copy the `saves/` directory from a compatible Ghostship 3.0.0 install into the new folder before playing.
 
-Lead Developers:
-* [Lywx](https://www.github.com/kiritodv)
+The ZIP includes the Switch executable, its `ghostship.o2r` support archive, and a 52-entry shader cache seed. Supply your own `sm64.o2r`.
 
-## Website & Discord
+## Optional HD textures
 
-Official Website: https://www.harbourmasters.org/
+Download the **Ghostship O2R HD** archive, `sm64-reloaded-v2.6.0-gs-o2r-hd.7z`, from [GhostlyDark's SM64 Reloaded v2.6.0 release](https://github.com/GhostlyDark/SM64-Reloaded/releases/tag/v2.6.0). Extract its `.o2r` into `switch/ghostship-deko3d/mods/`. Relaunch Ghostship, press **Minus**, and turn on **Enhancements → Graphics → Use Alternate Assets**.
 
-If you're having any trouble after reading through this `README`, feel free ask for help in the Ghostship Support text channels. Please keep in mind that we do not condone piracy.
+The tested HD setup uses Reloaded textures with the original model geometry. Custom high-poly model packs add rendering work and can reduce performance.
 
-# Quick Start
+## Controls and graphics
 
-Ghostship does not include any copyrighted assets.  You are required to provide a supported copy of the game.
+| Setting or control | Default or action |
+| --- | --- |
+| **Minus** | Open the in-game menu |
+| **Press the right stick (R3)** | Change camera mode |
+| **ZL or ZR** | Perform the original left-trigger action |
+| **Enhancements → Graphics → Disable Draw Distance** | On, for unlimited object draw distance |
+| **Enhancements → Graphics → Disable LoD** | On, to keep full-detail models at a distance |
+| **Settings → Graphics → CRT Filter** | On, with faint scanlines and slight screen curvature |
+| **Stock Performance**, internal resolution, and VSync | Stock clocks, 1×, and VSync on |
+| **Interpolation** | 60 FPS target with the original 30 Hz game simulation |
 
-### 1. Verify your ROM dump
-The supported ROMs are US and JP versions. You can verify you have dumped a supported copy of the game by using the SHA-1 File Checksum Online at https://www.romhacking.net/hash/. 
+The release was played on Switch with HD Reloaded, unlimited draw distance, and LODs disabled. One logged session averaged about **59.6 rendered FPS including interpolation**. Area transitions can still cause brief stalls. [Release notes](https://github.com/Parm-1/ghostship-deko3d/releases/tag/switch-deko3d-3.0.0-r1)
 
-* The SHA-1 hash for a US ROM is 9bef1128717f958171a4afac3ed78ee2bb4e86ce.
-* The SHA-1 hash for a JP ROM is 8a20a5c83d6ceb0f0506cfc9fa20d8f438cafe51.
+## Development
 
-### 2. Verify your ROM is in .z64 format
-Your ROM needs to be in .z64 format. If it's in .n64 format, use the following to convert it to a .z64: https://hack64.net/tools/swapper.php
+- [Build the Switch fork from source](docs/switch-build.md) for the pinned SDK and renderer instructions.
+- [Visit HarbourMasters' Ghostship](https://github.com/HarbourMasters/Ghostship) for desktop releases and upstream documentation.
 
-### 2. Download Ghostship from [Releases](https://github.com/HarbourMasters/Ghostship/releases)
+## Credits
 
-### 3. Generating the OTR from the ROM and Play!
-#### Windows
-* Extract every file from the zip into a folder of your choosing.
-* Run Ghostship.exe and select your US or JP ROM.
-
-#### Linux
-* Extract every file from the zip into a folder of your choosing.
-* Execute Ghostship.appimage. You may have to chmod +x the appimage via terminal.
-
-#### MacOS
-* Extract every file from the zip into a folder of your choosing.
-* Run Ghostship and select your US or JP ROM.
-
-#### Nintendo Switch
-* Run one of the PC releases to generate an `sm64.o2r` file. After launching the game on PC, you will be able to find these files in the same directory as `Ghostship.exe` or `Ghostship.appimage`.
-* Copy `sm64.o2r` next to the Ghostship NRO and `ghostship.o2r` on your SD card. [Switch build instructions](docs/switch-build.md)
-
-#### Android
-* Install the APK and launch it.
-* Tap **Choose Super Mario 64 ROM** and pick your own US or JP `.z64`. It is checked against the supported hashes, kept in the app's own storage, and converted into `sm64.o2r` on the device — no PC step, and no game data ships with the app.
-* Extraction runs once and takes a few minutes; the game starts by itself when it finishes.
-* Mods and saves are managed from the **Mods** button, which appears next to **Menu** while the in-game menu is open. Everything also lives on disk under `Android/data/dev.net64.ghostship/files/`, so mods can be dropped into `mods/` with a file manager instead.
-
-#### Xbox (Developer Mode)
-* Install `Ghostship.msix` on a console in Developer Mode with `tools\deploy-xbox.ps1` or the Device Portal's **Add** button (see [building instructions](docs/building.md#xbox-developer-mode)).
-* The console has no file picker, so upload your `baserom.us.z64` (or an `sm64.o2r` made on PC) to the app's **LocalState** folder with the Device Portal's file explorer, then choose **Retry**. Saves, mods and logs live in the same folder.
-
-# Configuration
-
-### Default keyboard configuration
-| N64 | A | B | Z | Start | Analog stick | C buttons | D-Pad |
-| - | - | - | - | - | - | - | - |
-| Keyboard | X | C | Z | Space | WASD | Arrow keys | TFGH |
-
-### Other shortcuts
-| Keys | Action |
-| - | - |
-| Esc | Toggle menu |
-| Ctrl+R | Reset (inside levels) |
-| F11 | Fullscreen |
-| Tab | Toggle Alternate assets |
-
-### Graphics Backends
-Currently, there are four rendering APIs supported: DirectX 11 (Windows), OpenGL (all platforms), Metal (macOS), and Vulkan (only offered when your graphics driver supports it). You can change which API to use in the `Settings` menu of the menubar, which requires a restart. If you're having an issue with crashing, you can change the API in the `Ghostship.cfg.json` file by finding the `"Backend": {` block and changing the `Id` value; the game fills in the matching `Name` on the next launch. The IDs are `1` for `DirectX 11`, `2` for `OpenGL`, `3` for `Metal`, and `4` for `Vulkan`. `DirectX 11` is the default on Windows and `Metal` is the default on macOS.
-
-# Custom Assets
-Custom assets are packed in `.o2r` or `.otr` files. To use custom assets, place them in the `mods` folder.
-
-If you're interested in creating and/or packing your own custom asset `.o2r`/`.otr` files, check out the following tools:
-* [**retro - OTR and O2R generator**](https://github.com/HarbourMasters64/retro)
-* [**fast64 - Blender plugin**](https://github.com/HarbourMasters/fast64)
-
-# Development
-### Building
-
-If you want to manually compile Ghostship, please consult the [building instructions](https://github.com/HarbourMasters/Ghostship/blob/develop/docs/building.md).
-
-### Playtesting
-If you want to playtest a continuous integration build, you can find them at the links below. Keep in mind that these are for playtesting only, and you will likely encounter bugs and possibly crashes. 
-
-* [Windows](https://nightly.link/HarbourMasters/Ghostship/workflows/main/develop/Ghostship-windows.zip)
-* [macOS](https://nightly.link/HarbourMasters/Ghostship/workflows/main/develop/Ghostship-mac.zip)
-* [Linux](https://nightly.link/HarbourMasters/Ghostship/workflows/main/develop/Ghostship-linux.zip)
-
-<a href="https://github.com/Kenix3/libultraship/">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/poweredbylus.darkmode.png">
-    <img alt="Powered by libultraship" src="./docs/poweredbylus.lightmode.png">
-  </picture>
-</a>
-
-# Special Thanks:
-
-* [Kenix3](https://github.com/Kenix3) : for helping with the Engine development that were brought into other ports.
-* [HM64 Team](https://github.com/harbourMasters) : for creating Libultraship and helping with various issues.
-* [garrettjoecox](https://github.com/garrettjoecox) : for contributing with fixes to this port.
-* [inspectredc](https://github.com/inspectredc) : for contributing to the extraction of the game's assets.
-* [Malkierian](https://github.com/Malkierian) : for contributing to the extraction of the game's assets.
+This fork builds on [HarbourMasters' Ghostship](https://github.com/HarbourMasters/Ghostship) and lead developer [Lywx](https://github.com/kiritodv), [Kenix3's LibUltraShip](https://github.com/Kenix3/libultraship), and the [Shipwright-NX deko3d backend](https://github.com/MintCarasique/libultraship-nx). [GhostlyDark](https://github.com/GhostlyDark/SM64-Reloaded) maintains the optional HD texture pack. See the [project license](LICENSE.md) and [bundled font licenses](docs/font-licenses).
