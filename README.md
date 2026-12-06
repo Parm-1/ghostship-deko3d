@@ -2,7 +2,7 @@
 
 ## Nintendo Switch fork
 
-[Download the Switch deko3d build](https://github.com/Parm-1/ghostship-deko3d/releases/tag/switch-deko3d-curved-crt-preview) or follow the [Switch source build guide](docs/switch-build.md). The release uses a separate SD-card folder, native deko3d, and an optional CRT filter with faint scanlines and slight curvature.
+[Download the Switch deko3d release](https://github.com/Parm-1/ghostship-deko3d/releases/tag/switch-deko3d-3.0.0-r1) or follow the [Switch source build guide](docs/switch-build.md). The native deko3d renderer improves performance with unlimited draw distance and disabled LODs, including with optional SM64 Reloaded HD textures. The release installs to a separate SD-card folder and includes an optional subtle CRT filter.
 
 Use Ghostship 3.0.0 on a desktop to generate an `sm64.o2r` from your own supported game dump. The ZIP includes homebrew and application support files. The game archive and optional [SM64 Reloaded textures](https://github.com/GhostlyDark/SM64-Reloaded/releases/tag/v2.6.0) are supplied separately.
 

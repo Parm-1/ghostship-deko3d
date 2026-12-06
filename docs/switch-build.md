@@ -1,6 +1,6 @@
 # Building Ghostship for Nintendo Switch
 
-The public Switch preview uses the standard non-traced deko3d build, an optional curved CRT filter, and the existing 60 FPS interpolation. The game simulation remains at 30 Hz. The release download contains the homebrew and support files. Obtain the game archive from a compatible Ghostship 3.0.0 desktop build and download any optional texture pack from its author.
+The Switch release uses the standard non-traced deko3d build, an optional curved CRT filter, and the existing 60 FPS interpolation. The game simulation remains at 30 Hz. The release download contains the homebrew and support files. Obtain the game archive from a compatible Ghostship 3.0.0 desktop build and download any optional texture pack from its author.
 
 Use an x86-64 Linux host with Git and Podman. Run these commands from a standalone
 checkout of the port. The SDK image is pinned by digest, and the build recipe
