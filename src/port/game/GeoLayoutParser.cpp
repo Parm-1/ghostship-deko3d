@@ -27,6 +27,26 @@ extern "C" {
 #include "game/moving_texture.h"
 #include "game/screen_transition.h"
 
+#ifdef GHOSTSHIP_SWITCH_DEKO3D
+namespace {
+// Keep the selected resource alive until BinaryReader has copied its bytes.
+// The pointer and size must describe that same resource.
+struct GeoLayoutReaderSource {
+    template <typename Key>
+    char* LoadData(Key key) {
+        resource = ResourceLoad(key);
+        return resource ? static_cast<char*>(resource->GetRawPointer()) : nullptr;
+    }
+
+    size_t GetSize() const {
+        return resource ? resource->GetPointerSize() : 0;
+    }
+
+    std::shared_ptr<Ship::IResource> resource;
+};
+} // namespace
+#endif
+
 Ship::BinaryReader* GeoLayoutParser::mReader = nullptr;
 
 typedef void (*GeoCommandFunction)();
@@ -214,13 +234,22 @@ uint64_t ReadSafeCrc() {
 void process_cmd_branch_and_link() {
     const auto crc = ReadSafeCrc();
 
+#ifdef GHOSTSHIP_SWITCH_DEKO3D
+    GeoLayoutReaderSource source;
+    const auto data = source.LoadData(crc);
+    const auto size = source.GetSize();
+#else
     const auto data = static_cast<char*>(ResourceGetDataByCrc(crc));
     const auto size = ResourceGetSizeByCrc(crc);
+#endif
 
     gGeoLayoutStack[gGeoLayoutStackIndex++] = reinterpret_cast<uintptr_t>(GeoLayoutParser::mReader);
     gGeoLayoutStack[gGeoLayoutStackIndex++] = (gCurGraphNodeIndex << 16) + gGeoLayoutReturnIndex;
     gGeoLayoutReturnIndex = gGeoLayoutStackIndex;
     GeoLayoutParser::mReader = new Ship::BinaryReader(data, size);
+#ifdef GHOSTSHIP_SWITCH_DEKO3D
+    source.resource.reset();
+#endif
 }
 
 void process_cmd_end() {
@@ -237,8 +266,14 @@ void process_cmd_branch() {
     const auto crc = ReadSafeCrc();
 
     const auto name = ResourceGetNameByCrc(crc);
+#ifdef GHOSTSHIP_SWITCH_DEKO3D
+    GeoLayoutReaderSource source;
+    const auto data = source.LoadData(crc);
+    const auto size = source.GetSize();
+#else
     const auto data = static_cast<char*>(ResourceGetDataByCrc(crc));
     const auto size = ResourceGetSizeByCrc(crc);
+#endif
 
     if (param == 1) {
         gGeoLayoutStack[gGeoLayoutStackIndex++] = reinterpret_cast<uintptr_t>(GeoLayoutParser::mReader);
@@ -248,6 +283,9 @@ void process_cmd_branch() {
     }
 
     GeoLayoutParser::mReader = new Ship::BinaryReader(data, size);
+#ifdef GHOSTSHIP_SWITCH_DEKO3D
+    source.resource.reset();
+#endif
 }
 
 void process_cmd_return() {
@@ -663,10 +701,19 @@ GeoCommandFunction GeoLayoutFunctionTable[] = {
 };
 
 void GeoLayoutParser::execute(const char* path) {
+#ifdef GHOSTSHIP_SWITCH_DEKO3D
+    GeoLayoutReaderSource source;
+    const auto data = source.LoadData(path);
+    const auto size = source.GetSize();
+#else
     const auto data = static_cast<char*>(ResourceGetDataByName(path));
     const auto size = ResourceGetSizeByName(path);
+#endif
 
     mReader = new Ship::BinaryReader(data, size);
+#ifdef GHOSTSHIP_SWITCH_DEKO3D
+    source.resource.reset();
+#endif
 
     while (mReader != nullptr) {
         const auto cmdId = mReader->ReadUByte();

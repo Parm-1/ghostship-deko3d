@@ -17,6 +17,8 @@
 #include "game/ingame_menu.h"
 #include "game/object_list_processor.h"
 #include "port/features/Features.h"
+#include "port/CcmTexturePrefetch.h"
+#include "port/CcmTickMotion.h"
 
 BetterLevelSelect self;
 
@@ -260,6 +262,15 @@ s32 BetterLevelSelect_UpdateMenu(s16 arg, s32 b) {
         }
 
         CALL_EVENT(OnGameFileLoad, gCurrSaveFileNum);
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+        CcmTexturePrefetchOnSelector(entries[self.currentLevelIndex].levelId);
+#endif
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        if (entries[self.currentLevelIndex].levelId == LEVEL_CCM && self.currentActIndex == 0 &&
+            self.currentAreaIndex == 0) {
+            CcmTickMotionArm();
+        }
+#endif
         return entries[self.currentLevelIndex].levelId;
     }
 

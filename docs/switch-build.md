@@ -1,5 +1,7 @@
 # Building Ghostship for Nintendo Switch
 
+The public Switch preview uses the standard non-traced deko3d build, an optional curved CRT filter, and the existing 60 FPS interpolation. The game simulation remains at 30 Hz. The release download contains the homebrew and support files. Obtain the game archive from a compatible Ghostship 3.0.0 desktop build and download any optional texture pack from its author.
+
 Use an x86-64 Linux host with Git and Podman. Run these commands from a standalone
 checkout of the port. The SDK image is pinned by digest, and the build recipe
 verifies the CMake installer before using it.
@@ -15,11 +17,11 @@ with the Switch platform patch. The deko3d overlay uses Shipwright-NX's pinned
 LibUltraShip renderer at `90af8e5d52e0999048d5a24256c2d242e5a3a4bc`.
 [Switch platform source](https://github.com/Net64DD/libultraship/commit/151ede25831a82e25ff8a8532326646836acb80c) · [deko3d donor](https://github.com/MintCarasique/libultraship-nx/tree/90af8e5d52e0999048d5a24256c2d242e5a3a4bc)
 
-Both renderers apply the shared combiner-key repair. The standard deko3d
-recipe applies the measured warm-resource and directional lighting paths.
-With application source `cd2b4e7a1565ab9ea2980b80445b64611389ae1c`, the
-untraced deko3d tree is `b168be622d698c79e174cc3d07f32ed2a2d7e3ba` and
-the untraced OpenGL tree is `6517d70cc82c3a3448eaa5d061b572e31afd888c`.
+Both renderers apply the shared combiner-key repair. The non-traced deko3d
+recipe applies the release overlay on top of the measured warm-resource and
+directional lighting paths. Its prepared LibUltraShip tree is
+`80401ebe8fa1a09bdb8aa5b54d2d4b17396e811c`. The existing OpenGL and trace
+recipes continue to prepare their own renderer trees.
 
 ```bash
 renderer=deko3d

@@ -2,6 +2,15 @@
 
 #include <fast/interpreter.h>
 #include "Engine.h"
+#include "fast/current_phase_witness.h"
+#include "OwnedGraphicsFrame.h"
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+#include "GraphicsFrameSchedule.h"
+#include <libultraship/bridge/gfxdebuggerbridge.h>
+#include <ship/log/Logger.h>
+#include <cstdio>
+#include <cstdlib>
+#endif
 #ifdef GHOSTSHIP_SWITCH_TRACE
 #include "SwitchTrace.h"
 #endif
@@ -21,6 +30,7 @@
 
 extern "C" {
 #include "audio/external.h"
+#include "buffers/buffers.h"
 #include "game/game_init.h"
 #include "sm64.h"
 }
@@ -31,11 +41,169 @@ extern "C" void alloc_pool(void) {
     gEffectsMemoryPool = mem_pool_init(0x4000, MEMORY_POOL_LEFT);
 }
 
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+bool UseOwnedGraphicsFrames() {
+    static const bool enabled = [] {
+        if (FILE* marker = std::fopen("./owned-graphics-frame.on", "r")) {
+            std::fclose(marker);
+            return true;
+        }
+        return false;
+    }();
+    return enabled;
+}
+
+namespace {
+GfxPool sAlternateGfxPool;
+GfxPool* const sGfxPools[] = { &gGfxPools[0], &sAlternateGfxPool };
+GraphicsFrameBankState sGraphicsFrameBanks;
+InterpolationResultArena::Scratch sGraphicsFrameInterpolation[2];
+OwnedGraphicsUniforms sGraphicsFrameUniforms[2];
+OwnedSnowInterpolationSource sGraphicsFrameSnow[2];
+
+int GraphicsBank(const GfxPool* pool) {
+    return pool == sGfxPools[0] ? 0 : pool == sGfxPools[1] ? 1 : -1;
+}
+
+class GraphicsFrameReadLease {
+  public:
+    explicit GraphicsFrameReadLease(GraphicsFrameBankState::Ticket ticket) : mTicket(ticket) {}
+    GraphicsFrameReadLease(const GraphicsFrameReadLease&) = delete;
+    GraphicsFrameReadLease& operator=(const GraphicsFrameReadLease&) = delete;
+    ~GraphicsFrameReadLease() {
+        if (!sGraphicsFrameBanks.Release(mTicket)) {
+            std::abort();
+        }
+    }
+
+  private:
+    GraphicsFrameBankState::Ticket mTicket;
+};
+
+void LogGraphicsFrame(const char* path, const std::optional<GraphicsFrameBankState::Ticket>& ticket,
+                      const OwnedGraphicsFrame* frame, size_t generatedSlots = 0) {
+    if (!gPhaseWitnessEnabled || (gPhaseWitnessPush > 2 && gPhaseWitnessPush % PhaseFlushPeriod != 0)) {
+        return;
+    }
+    SPDLOG_WARN("Owned graphics frame push={} path={} bank={} ticket={} command_bytes={} tail_bytes={} "
+                "midpoint={} original={} attempted={} rendered={} mtx={} dl={}",
+                gPhaseWitnessPush, path, ticket ? ticket->bank : -1, ticket ? ticket->serial : 0,
+                ticket ? ticket->commandBytes : 0, ticket ? ticket->tailBytes : 0, frame ? frame->midpoint : 0,
+                frame ? frame->original : 0, frame ? frame->attempted : 0, frame ? frame->rendered : 0,
+                frame ? frame->matrices : 0, frame ? frame->displayLists : 0);
+    if (ticket && frame && frame->gameUniforms && frame->midpoint == 1 && frame->original == 1 &&
+        frame->attempted == 2 && frame->rendered == 2) {
+        SPDLOG_WARN("Owned graphics uniforms push={} bank={} ticket={} mask={} midpoint={} original={}",
+                    gPhaseWitnessPush, ticket->bank, ticket->serial, frame->gameUniforms->WrittenMask(),
+                    frame->midpoint, frame->original);
+    }
+    if (ticket && frame) {
+        SPDLOG_WARN("Owned graphics snow source push={} bank={} ticket={} captured={} midpoint_substitution={}",
+                    gPhaseWitnessPush, ticket->bank, ticket->serial, frame->snowSource != nullptr,
+                    frame->renderedOwnedSnow);
+        SPDLOG_WARN("Owned graphics prepared frame push={} bank={} ticket={} producer=dispatch generated={} returned={}",
+                    gPhaseWitnessPush, frame->ticket.bank, frame->ticket.serial, generatedSlots, frame->rendered);
+    }
+}
+} // namespace
+
+const float* OwnedGraphicsFrameStoreGameUniform(uint8_t index, const float values[4]) {
+    const auto& sealed = sGraphicsFrameBanks.Sealed();
+    if (!UseOwnedGraphicsFrames() || !sealed || GfxDebuggerIsDebugging() || GfxDebuggerIsDebuggingRequested()) {
+        return values;
+    }
+    return sGraphicsFrameUniforms[sealed->bank].Copy(index, values);
+}
+
+extern "C" GfxPool* OwnedGraphicsFrameAcquirePool(void) {
+    if (!UseOwnedGraphicsFrames()) {
+        return nullptr;
+    }
+    const int bank = sGraphicsFrameBanks.Acquire();
+    if (bank < 0) {
+        std::abort();
+    }
+    sGraphicsFrameUniforms[bank].Reset();
+    sGraphicsFrameSnow[bank].Reset();
+    return sGfxPools[bank];
+}
+
+extern "C" void OwnedGraphicsFrameSealPool(GfxPool* pool, const u8* tail) {
+    if (!UseOwnedGraphicsFrames()) {
+        return;
+    }
+    const uintptr_t start = reinterpret_cast<uintptr_t>(pool->buffer);
+    const uintptr_t address = reinterpret_cast<uintptr_t>(tail);
+    const size_t capacity = sizeof(pool->buffer);
+    const SPTask& task = pool->spTask;
+    if (address < start || address - start > capacity || reinterpret_cast<uintptr_t>(task.task.t.data_ptr) != start ||
+        !sGraphicsFrameBanks.Seal(GraphicsBank(pool), task.task.t.data_size, capacity - (address - start), capacity,
+                                  sizeof(Gfx))) {
+        std::abort();
+    }
+}
+
+extern "C" GfxPool* OwnedGraphicsFramePublishPool(GfxPool* current) {
+    if (!UseOwnedGraphicsFrames()) {
+        return current;
+    }
+    const bool fresh = sGraphicsFrameBanks.Sealed().has_value();
+    const auto published = sGraphicsFrameBanks.Publish();
+    if (fresh) {
+        sGraphicsFrameUniforms[published->bank].Publish(published->serial);
+        auto& pool = *sGfxPools[published->bank];
+        sGraphicsFrameSnow[published->bank].Capture(published->serial, pool.buffer + sizeof(pool.buffer) / sizeof(Gfx),
+                                                    published->tailBytes);
+    }
+    return published ? sGfxPools[published->bank] : current;
+}
+#endif
+
 extern "C" void exec_display_list(SPTask* spTask) {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    if (UseOwnedGraphicsFrames()) {
+        const int bank = spTask == &sGfxPools[0]->spTask ? 0 : spTask == &sGfxPools[1]->spTask ? 1 : -1;
+        const bool debugger = GfxDebuggerIsDebugging() || GfxDebuggerIsDebuggingRequested();
+        auto ticket = sGraphicsFrameBanks.Begin(bank, debugger);
+        if (ticket) {
+            // Hooks between sealing and publication still run synchronously.
+            // Confirm the actual task is the sealed root before using the bank.
+            Gfx* commands = sGfxPools[bank]->buffer;
+            if (reinterpret_cast<Gfx*>(spTask->task.t.data_ptr) != commands ||
+                spTask->task.t.data_size != ticket->commandBytes) {
+                std::abort();
+            }
+            GraphicsFrameReadLease lease(*ticket);
+            OwnedGraphicsFrame frame{ *ticket, commands, sGraphicsFrameInterpolation[bank] };
+            frame.gameUniforms = sGraphicsFrameUniforms[bank].ForTicket(ticket->serial);
+            frame.snowSource = sGraphicsFrameSnow[bank].ForTicket(ticket->serial);
+            size_t generatedSlots;
+            {
+                GraphicsFrameSchedule prepared(frame);
+                generatedSlots = prepared.SlotCount();
+                prepared.Consume();
+            }
+            LogGraphicsFrame("owned", frame.ticket, &frame, generatedSlots);
+            return;
+        }
+        GameEngine::ProcessGfxCommands(reinterpret_cast<Gfx*>(spTask->task.t.data_ptr));
+        auto latest = sGraphicsFrameBanks.Latest();
+        if (latest && latest->bank != bank) {
+            latest.reset();
+        }
+        LogGraphicsFrame(debugger ? "debug" : latest ? "replay" : "unpublished", latest, nullptr);
+        return;
+    }
+#endif
     GameEngine::ProcessGfxCommands((Gfx*)spTask->task.t.data_ptr);
 }
 
 void push_frame() {
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    if (gPhaseWitnessEnabled) {
+        PhaseWitnessBeginPush();
+    }
+#endif
 #ifdef GHOSTSHIP_SWITCH_TRACE
     SwitchTracePollStart();
 #endif
@@ -48,8 +216,19 @@ void push_frame() {
 #else
     GameEngine::EndAudioFrame();
 #endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    PhaseWitnessMark(PhaseAudioReady, 0, 0);
+#endif
     GameEngine::Instance->StartFrame();
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    PhaseWitnessMark(PhaseAppReady, 0, 0);
+#endif
     thread5_iteration();
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    if (gPhaseWitnessEnabled) {
+        PhaseWitnessFinishPush();
+    }
+#endif
 #ifdef __EMSCRIPTEN__
     static uint32_t lastSync = 0;
     const uint32_t now = SDL_GetTicks();
@@ -101,11 +280,17 @@ int main(int argc, char* argv[]) {
     audio_init();
     sound_init();
     thread5_game_loop();
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    PhaseWitnessStart();
+#endif
     while (WindowIsRunning()) {
         push_frame();
     }
 #ifdef GHOSTSHIP_SWITCH_TRACE
     SwitchTraceStop();
+#endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    PhaseWitnessStop();
 #endif
     GameEngine::Instance->Destroy();
 #ifdef __EMSCRIPTEN__

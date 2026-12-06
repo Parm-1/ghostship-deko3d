@@ -1,4 +1,5 @@
 #include <libultra/types.h>
+#include "fast/current_phase_witness.h"
 
 #include "area.h"
 #include "game/game_values.h"
@@ -1250,6 +1251,12 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
         sGeoObjectsInView = 0;
         sGeoDisplayListAppends = 0;
 #endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        PhaseWitnessMark(PhaseGeoBegin, 0, 0);
+#endif
+#if defined(__SWITCH__) && !defined(ENABLE_SCRIPTING)
+        FrameInterpolation_BeginSceneRecording();
+#endif
         FrameInterpolation_RecordOpenChild("geo_process_root", (uintptr_t)node->nodeId);
         Mtx *initialMatrix;
         Vp *viewport = alloc_display_list(sizeof(*viewport));
@@ -1292,6 +1299,12 @@ void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor) 
         }
         main_pool_free(gDisplayListHeap);
         FrameInterpolation_RecordCloseChild();
+#if defined(__SWITCH__) && !defined(ENABLE_SCRIPTING)
+        FrameInterpolation_EndSceneRecording();
+#endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        PhaseWitnessMark(PhaseGeoEnd, 0, 0);
+#endif
 #ifdef GHOSTSHIP_SWITCH_TRACE
         SwitchTraceEvent("geo_build_end", 0, 0, 0);
         SwitchTraceEvent("geo_work", sGeoObjectTests, sGeoObjectsInView, sGeoDisplayListAppends);

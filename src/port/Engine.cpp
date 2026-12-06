@@ -1,4 +1,7 @@
 #include "Engine.h"
+#include "GraphicsFrameSchedule.h"
+#include "OwnedGraphicsFrame.h"
+#include "fast/current_phase_witness.h"
 #ifdef GHOSTSHIP_SWITCH_TRACE
 #include "SwitchTrace.h"
 #endif
@@ -27,6 +30,15 @@
 #include "port/importer/DictionaryFactory.h"
 #include "port/importer/ResourceType.h"
 #include "port/interpolation/FrameInterpolation.h"
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+#include "port/CcmTexturePrefetch.h"
+#include "port/CcmTickMotion.h"
+#include <cstdio>
+#include <type_traits>
+#ifndef GHOSTSHIP_SWITCH_TRACE
+#include <bit>
+#endif
+#endif
 #include "audio/GameAudio.h"
 #include "texts_table.h"
 #include "port/ui/cvar_prefixes.h"
@@ -121,6 +133,84 @@ float previousImGuiScale = defaultImGuiScale;
 bool portArchiveVersionMatch = false;
 std::string assets_path;
 
+namespace {
+struct GameplayViewport {
+    float aspect;
+    uint32_t nativeWidth;
+    uint32_t nativeHeight;
+};
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+enum class GameplayViewportSource { Inactive, Missing, Bootstrap, Loader, Draw };
+
+struct GameplayViewportSample {
+    GameplayViewport viewport{};
+    GameplayViewportSource source = GameplayViewportSource::Inactive;
+    uint32_t push = 0;
+    uint16_t slot = PhaseNoSlot;
+};
+
+// Publication, the game-facing readers, and capture run on the game/render thread.
+const Fast::Fast3dWindow* sGameplayViewportWindow;
+GameplayViewportSample sPublishedGameplayViewport;
+GameplayViewportSample sTickGameplayViewport;
+bool sGameplayAspectGetterRead;
+
+GameplayViewport ReadGameplayViewport(const Fast::Interpreter& interpreter) {
+    return { interpreter.mCurDimensions.aspect_ratio, interpreter.mNativeDimensions.width,
+             interpreter.mNativeDimensions.height };
+}
+
+void PublishGameplayViewport(const Fast::Fast3dWindow& window, const Fast::Interpreter& interpreter,
+                             GameplayViewportSource source, uint32_t push, uint16_t slot) {
+    sGameplayViewportWindow = &window;
+    sPublishedGameplayViewport = { ReadGameplayViewport(interpreter), source, push, slot };
+}
+
+bool HasTickGameplayViewport() {
+    return sTickGameplayViewport.source >= GameplayViewportSource::Bootstrap;
+}
+#endif
+} // namespace
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+extern "C" void OwnedGameplayViewportBegin(void) {
+    if (!UseOwnedGraphicsFrames()) {
+        return;
+    }
+
+    sGameplayAspectGetterRead = false;
+    auto* window = gsFast3dWindow.get();
+    if (window && window == sGameplayViewportWindow) {
+        sTickGameplayViewport = sPublishedGameplayViewport;
+        return;
+    }
+
+    sTickGameplayViewport = { .source = GameplayViewportSource::Missing };
+    if (window) {
+        if (auto interpreter = window->GetInterpreterWeak().lock()) {
+            // The loader can finish without rendering. Read the initialized
+            // aspect as-is until the first StartFrame publication.
+            sTickGameplayViewport = { ReadGameplayViewport(*interpreter), GameplayViewportSource::Bootstrap };
+        }
+    }
+}
+
+extern "C" void OwnedGameplayViewportEnd(void) {
+    const auto source = sTickGameplayViewport.source;
+    sTickGameplayViewport.source = GameplayViewportSource::Inactive;
+    if (source == GameplayViewportSource::Inactive || !gPhaseWitnessEnabled ||
+        (gPhaseWitnessPush > 2 && gPhaseWitnessPush % PhaseFlushPeriod != 0)) {
+        return;
+    }
+    constexpr const char* sources[] = { "inactive", "missing", "bootstrap", "loader", "draw" };
+    SPDLOG_WARN("Owned gameplay viewport push={} source={} source_push={} source_slot={} aspect_bits={:08x} getter_read={}",
+                gPhaseWitnessPush, sources[static_cast<unsigned>(source)], sTickGameplayViewport.push,
+                sTickGameplayViewport.slot, std::bit_cast<uint32_t>(sTickGameplayViewport.viewport.aspect),
+                sGameplayAspectGetterRead);
+}
+#endif
+
 namespace fs = std::filesystem;
 
 extern "C" {
@@ -129,6 +219,10 @@ extern "C" {
 #include "audio/internal.h"
 #include "audio/load.h"
 #include "game/ingame_menu.h"
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+#include "game/area.h"
+#include "level_table.h"
+#endif
 #include "variables.h"
 bool prevAltAssets = false;
 }
@@ -645,6 +739,91 @@ static void ReportLoad(const std::shared_ptr<Ship::ScriptLoader>& scripts) {
 }
 #endif
 
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+namespace {
+bool sCcmTexturePrefetchEnabled = false;
+bool sCcmDoorReadinessEnabled = false;
+bool sCcmBobombReadinessEnabled = false;
+
+void PrepareCcmTexturePrefetch() {
+    auto* marker = std::fopen("./ccm-warp-texture-prefetch.on", "rb");
+    if (!marker) {
+        return;
+    }
+    std::fclose(marker);
+    sCcmTexturePrefetchEnabled = true;
+    if (auto* doorMarker = std::fopen("./ccm-door-ready-retention.on", "rb")) {
+        std::fclose(doorMarker);
+        sCcmDoorReadinessEnabled = true;
+    }
+    if (auto* bobombMarker = std::fopen("./ccm-bobomb-ready-retention.on", "rb")) {
+        std::fclose(bobombMarker);
+        sCcmBobombReadinessEnabled = true;
+    }
+    static constexpr Ship::ResourceManager::RawPrefetchEntry entries[] = {
+#include "CcmTexturePrefetchEntries.inc"
+    };
+    ShipCompat::GetResourceManager()->PrepareCcmTexturePrefetch(entries, sCcmDoorReadinessEnabled,
+                                                               sCcmBobombReadinessEnabled);
+}
+
+void OnCcmTexturePrefetchDestination(int16_t level, int16_t area, const char* route) {
+    if (!sCcmTexturePrefetchEnabled) {
+        return;
+    }
+    auto manager = ShipCompat::GetResourceManager();
+    if (level == LEVEL_CCM && area == 1) {
+        // A real same-area warp can replace the route without unloading the area.
+        if (sCcmDoorReadinessEnabled || sCcmBobombReadinessEnabled) {
+            manager->CloseCcmTextureReadiness("redirect");
+        }
+        // Use the effective rate that drives ProcessGfxCommands' 30 Hz originals.
+        if (GameEngine::GetInterpolationFPS() == 60) {
+            manager->StartCcmTexturePrefetch(route);
+        }
+    } else {
+        manager->ExpireCcmTexturePrefetch("redirect");
+    }
+}
+} // namespace
+
+extern "C" void CcmTexturePrefetchOnWarp(int16_t level, int16_t area) {
+    OnCcmTexturePrefetchDestination(level, area, "warp");
+}
+
+extern "C" void CcmTexturePrefetchOnAreaExit() {
+    if (sCcmDoorReadinessEnabled || sCcmBobombReadinessEnabled) {
+        ShipCompat::GetResourceManager()->CloseCcmTextureReadiness("area_exit");
+    }
+}
+
+extern "C" void CcmTexturePrefetchOnSelector(int16_t level) {
+    // The selector confirms the level, then the stock default spawn is
+    // selected by its native intro route.
+    OnCcmTexturePrefetchDestination(level, 1, "selector");
+}
+#endif
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+extern "C" void CcmTickMotionLogEvent(const char* event, const char* reason, uint32_t count, uint32_t push) {
+    SPDLOG_INFO("CCM tick motion {} count={} push={} reason={}", event, count, push, reason ? reason : "none");
+}
+
+extern "C" void CcmTickMotionLogState(const CcmTickMotionReceipt* row) {
+    SPDLOG_INFO("CCM tick motion state kind={} tick={} push={} timer={} area_before={} area_after={} rng={} "
+                "buttons={:04x} lx={} ly=0 rx={} ry=0 down={:04x} pressed={:04x} "
+                "action={:08x} action_state={} action_timer={} face_yaw={} camera_mode={} camera_yaw={} camera_roll={} "
+                "mario={:08x},{:08x},{:08x} velocity={:08x},{:08x},{:08x} "
+                "camera={:08x},{:08x},{:08x} focus={:08x},{:08x},{:08x}",
+                row->kind, row->tick, row->push, row->timer, row->areaBefore, row->areaAfter, row->rng,
+                row->buttons, row->lx, row->rx, row->down, row->pressed, row->action, row->actionState, row->actionTimer,
+                row->faceYaw, row->cameraMode, row->cameraYaw, row->cameraRoll,
+                row->marioPos[0], row->marioPos[1], row->marioPos[2], row->marioVel[0], row->marioVel[1],
+                row->marioVel[2], row->cameraPos[0], row->cameraPos[1], row->cameraPos[2], row->cameraFocus[0],
+                row->cameraFocus[1], row->cameraFocus[2]);
+}
+#endif
+
 void GameEngine::FinishInit() {
     spdlog::set_pattern("[%H:%M:%S.%e] [%s:%#] [%l] %v");
     SPDLOG_INFO("Starting Ghostship version {} (Branch: {} | Commit: {})", (char*)gBuildVersion, (char*)gGitBranch,
@@ -750,6 +929,9 @@ void GameEngine::FinishInit() {
                                     static_cast<uint32_t>(Ship::ResourceType::Blob), 0);
     prevAltAssets = Port_FeatureInt("graphics.alt_assets", 0);
     ShipCompat::GetResourceManager()->SetAltAssetsEnabled(prevAltAssets);
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    PrepareCcmTexturePrefetch();
+#endif
 
     Instance->AudioInit();
     Instance->LoadDictionary();
@@ -1361,6 +1543,12 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
         }
         gui->StartDraw();
         gsFast3dWindow->StartFrame();
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        // Retain loader output without moving the owned-marker check into startup.
+        if (auto interpreter = gsFast3dWindow->GetInterpreterWeak().lock()) {
+            PublishGameplayViewport(*gsFast3dWindow, *interpreter, GameplayViewportSource::Loader, 0, PhaseNoSlot);
+        }
+#endif
         gsFast3dWindow->RunGuiOnly();
 
 #if !defined(__SWITCH__) && !defined(__WIIU__)
@@ -1695,6 +1883,11 @@ void GameEngine::Create(int argc, char* argv[]) {
 }
 
 void GameEngine::Destroy() {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    if (sCcmTexturePrefetchEnabled) {
+        ShipCompat::GetResourceManager()->StopCcmTexturePrefetch();
+    }
+#endif
     GhostshipGui::Destroy();
     // Persist the window state (fullscreen, size, position) here. GameEngine::Instance is never deleted, so the
     // Ship::Context it holds is never destroyed and the save in Context::~Context never runs on quit.
@@ -1748,10 +1941,17 @@ void GameEngine::StartFrame() const {
 }
 
 uint32_t GameEngine::GetInterpolationFPS() {
+#ifdef GHOSTSHIP_SWITCH_DEKO3D
+    // The engine already owns the window it added to the context. Reuse it
+    // here so each recording check avoids a walk of the component list.
+    auto window = gsFast3dWindow ? gsFast3dWindow : ShipCompat::GetWindow();
+#else
+    auto window = ShipCompat::GetWindow();
+#endif
     if (Port_FeatureInt("graphics.match_refresh_rate", 0)) {
-        return ShipCompat::GetWindow()->GetCurrentRefreshRate();
-    } else if (CVarGetInteger(CVAR_VSYNC_ENABLED, 1) || !ShipCompat::GetWindow()->CanDisableVerticalSync()) {
-        return std::min<uint32_t>(ShipCompat::GetWindow()->GetCurrentRefreshRate(),
+        return window->GetCurrentRefreshRate();
+    } else if (CVarGetInteger(CVAR_VSYNC_ENABLED, 1) || !window->CanDisableVerticalSync()) {
+        return std::min<uint32_t>(window->GetCurrentRefreshRate(),
                                   Port_FeatureInt("graphics.interpolation_fps", 30));
     }
     return Port_FeatureInt("graphics.interpolation_fps", 30);
@@ -1915,29 +2115,119 @@ uint32_t GameEngine::GetGameVersion() {
     return ResolveGameVersion();
 }
 
-void GameEngine::RunCommands(Gfx* Commands, const std::vector<FrameInterpolationResult>& replacements) {
+void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolationResult>& replacements,
+                             [[maybe_unused]] OwnedGraphicsFrame* ownedFrame) {
     auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(ShipCompat::GetWindow());
 
     if (wnd == nullptr) {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+        if (sCcmDoorReadinessEnabled || sCcmBobombReadinessEnabled) {
+            ShipCompat::GetResourceManager()->CloseCcmTextureReadiness("draw_unavailable");
+        }
+#endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        PhaseWitnessMark(PhaseNoWindow, 0, 0);
+#endif
         return;
     }
 
     auto interpreter = wnd->GetInterpreterWeak().lock().get();
 
-    // Process window events for resize, mouse, keyboard events
-    wnd->HandleEvents();
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    const bool publishGameplayViewport = UseOwnedGraphicsFrames();
+#endif
 
+    // Process window events for resize, mouse, keyboard events
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    PhaseWitnessMark(PhaseEventsBegin, 0, 0);
+#endif
+    wnd->HandleEvents();
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    PhaseWitnessMark(PhaseEventsEnd, 0, 0);
+#endif
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    auto prefetch = sCcmTexturePrefetchEnabled && gCurrLevelNum == LEVEL_CCM &&
+                            gCurrAreaIndex == 1 && replacements.size() == 2
+                        ? ShipCompat::GetResourceManager()
+                        : nullptr;
+    if (prefetch) {
+        uint32_t push = 0;
+#if !defined(GHOSTSHIP_SWITCH_TRACE)
+        if (gPhaseWitnessEnabled) {
+            push = gPhaseWitnessPush;
+        }
+#endif
+        if (!prefetch->BeginCcmTexturePrefetchDraw(gCurrentArea && gCurrentArea->index == 1, push)) {
+            prefetch.reset();
+        }
+    } else if (sCcmDoorReadinessEnabled || sCcmBobombReadinessEnabled) {
+        ShipCompat::GetResourceManager()->CloseCcmTextureReadiness("draw_ineligible");
+    }
+    bool completedCcmDraw = true;
+#endif
     interpreter->mInterpolationIndex = 0;
     for (const auto& r : replacements) {
 #ifdef GHOSTSHIP_SWITCH_TRACE
         SwitchTraceSetKeyFrame(r.isKeyFrame);
 #endif
-        wnd->DrawAndRunGraphicsCommands(Commands, r.mtx, r.dl);
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        if (gPhaseWitnessEnabled) {
+            gPhaseWitnessSlot = static_cast<uint16_t>(interpreter->mInterpolationIndex);
+            PhaseWitnessRecord(PhaseSlotBegin, 0, 0);
+        }
+#endif
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        if (ownedFrame) {
+            ++ownedFrame->attempted;
+            ownedFrame->matrices += r.mtx.size();
+            ownedFrame->displayLists += r.dl.size();
+        }
+#endif
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+        if (prefetch && (sCcmDoorReadinessEnabled || sCcmBobombReadinessEnabled)) {
+            prefetch->SetCcmDoorReadinessSlot(interpreter->mInterpolationIndex);
+        }
+#endif
+        [[maybe_unused]] const bool rendered = wnd->DrawAndRunGraphicsCommands(commands, r.mtx, r.dl);
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        // A successful draw passed the readiness and visibility checks and ran StartFrame.
+        if (publishGameplayViewport && rendered) {
+            PublishGameplayViewport(*wnd, *interpreter, GameplayViewportSource::Draw, gPhaseWitnessPush,
+                                    static_cast<uint16_t>(interpreter->mInterpolationIndex));
+        }
+#endif
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+        completedCcmDraw &= rendered;
+#endif
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        if (ownedFrame && rendered) {
+            ++ownedFrame->rendered;
+            ownedFrame->renderedOwnedSnow |= r.usedOwnedSnowSource;
+        }
+#endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        if (gPhaseWitnessEnabled) {
+            PhaseWitnessRecord(PhaseSlotEnd, rendered, 0);
+        }
+        gPhaseWitnessSlot = PhaseNoSlot;
+#endif
         interpreter->mInterpolationIndex++;
     }
 
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    if (prefetch) {
+        prefetch->EndCcmTexturePrefetchDraw(completedCcmDraw);
+    }
+#endif
+
     bool curAltAssets = Port_FeatureInt("graphics.alt_assets", 0);
     if (prevAltAssets != curAltAssets) {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+        if (sCcmTexturePrefetchEnabled) {
+            ShipCompat::GetResourceManager()->ExpireCcmTexturePrefetch("assets_changed");
+        }
+#endif
         prevAltAssets = curAltAssets;
         ShipCompat::GetResourceManager()->SetAltAssetsEnabled(curAltAssets);
         // Vanilla and HD are cached under distinct explicit paths (see AcquireDrawTexture), so
@@ -1949,49 +2239,132 @@ void GameEngine::RunCommands(Gfx* Commands, const std::vector<FrameInterpolation
     }
 }
 
-void GameEngine::ProcessGfxCommands(Gfx* commands) {
-    std::vector<FrameInterpolationResult> mtx_replacements;
-    auto wnd = std::dynamic_pointer_cast<Fast::Fast3dWindow>(ShipCompat::GetWindow());
+namespace {
+int sLastScheduledFps;
+}
 
-    int target_fps = GetInterpolationFPS();
-    static int last_fps;
-    static int time;
-    int fps = target_fps;
-    int original_fps = 60 / 2;
+GraphicsFrameSchedule::GraphicsFrameSchedule(Gfx* commands) : GraphicsFrameSchedule(commands, nullptr) {
+}
 
-    if (target_fps == 30 || original_fps > target_fps) {
-        fps = original_fps;
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+GraphicsFrameSchedule::GraphicsFrameSchedule(OwnedGraphicsFrame& ownedFrame)
+    : GraphicsFrameSchedule(ownedFrame.commands, &ownedFrame) {
+}
+#endif
+
+GraphicsFrameSchedule::GraphicsFrameSchedule(Gfx* commands, [[maybe_unused]] OwnedGraphicsFrame* ownedFrame)
+    : mCommands(commands), mOwnedFrame(ownedFrame) {
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    if (gPhaseWitnessEnabled) {
+        PhaseWitnessBeginSchedule();
     }
+#endif
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+    static const bool interpolationArenaEnabled = [] {
+        if (FILE* marker = std::fopen("./fast3d-interpolation-result-arena.on", "r")) {
+            std::fclose(marker);
+            return true;
+        }
+        return false;
+    }();
+    static InterpolationResultArena::Scratch interpolationScratch;
+    static_assert(std::is_nothrow_move_constructible_v<FrameInterpolationResult>);
+#endif
+    mWindow = std::dynamic_pointer_cast<Fast::Fast3dWindow>(ShipCompat::GetWindow());
 
-    if (last_fps != fps) {
+    const int target_fps = GameEngine::GetInterpolationFPS();
+    static int time;
+    constexpr int original_fps = 60 / 2;
+    mScheduledFps = std::max(target_fps, original_fps);
+
+    if (sLastScheduledFps != mScheduledFps) {
         time = 0;
     }
 
-    int next_original_frame = fps;
+    const int next_original_frame = mScheduledFps;
     while (time + original_fps <= next_original_frame) {
         time += original_fps;
         if (time != next_original_frame) {
 #ifdef GHOSTSHIP_SWITCH_TRACE
             const SwitchTraceSpan interpolating("interp_begin", "interp_end", time, next_original_frame);
 #endif
-            mtx_replacements.push_back(FrameInterpolation_Interpolate((float)time / next_original_frame));
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+            PhaseWitnessMark(PhaseInterpBegin, time, next_original_frame);
+#endif
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+            auto* scratch = interpolationArenaEnabled ? &interpolationScratch : nullptr;
+#ifndef GHOSTSHIP_SWITCH_TRACE
+            if (ownedFrame) {
+                scratch = &ownedFrame->interpolation;
+                ++ownedFrame->midpoint;
+            }
+#endif
+            if (scratch && !mArena) {
+                mArena.emplace(*scratch);
+            }
+            std::pmr::monotonic_buffer_resource* snowResource = nullptr;
+            const OwnedSnowInterpolationSource* snowSource = nullptr;
+#ifndef GHOSTSHIP_SWITCH_TRACE
+            if (ownedFrame) {
+                snowResource = &mArena->OwnedResource();
+                snowSource = ownedFrame->snowSource;
+            }
+#endif
+            auto* resource = mArena ? mArena->Resource() : std::pmr::get_default_resource();
+            mSlots.push_back(
+                FrameInterpolation_Interpolate((float)time / next_original_frame, resource, snowResource, snowSource));
+#else
+            mSlots.push_back(FrameInterpolation_Interpolate((float)time / next_original_frame));
+#endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+            PhaseWitnessMark(PhaseInterpEnd, time, next_original_frame);
+            PhaseWitnessMark(PhaseGeneratedMidpoint, mSlots.size() - 1, 0);
+#endif
         } else {
-            mtx_replacements.emplace_back(); // No interpolation for key frames
+            mSlots.emplace_back(); // No interpolation for key frames
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+            if (ownedFrame) {
+                ++ownedFrame->original;
+            }
+#endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+            PhaseWitnessMark(PhaseGeneratedOriginal, mSlots.size() - 1, 0);
+#endif
 #ifdef GHOSTSHIP_SWITCH_TRACE
-            mtx_replacements.back().isKeyFrame = true;
+            mSlots.back().isKeyFrame = true;
 #endif
         }
     }
 
-    time -= fps;
+    time -= mScheduledFps;
 
-    if (wnd != nullptr) {
-        wnd->SetTargetFps(GetInterpolationFPS());
-        wnd->SetMaximumFrameLatency(1);
+    if (mWindow != nullptr) {
+        // Keep the pacing read after generation and before window events.
+        mWindowFps = GameEngine::GetInterpolationFPS();
     }
-    RunCommands(commands, mtx_replacements);
+}
 
-    last_fps = fps;
+void GraphicsFrameSchedule::Consume() {
+    if (mConsumed) {
+        std::abort();
+    }
+    mConsumed = true;
+    if (mWindow != nullptr) {
+        mWindow->SetTargetFps(mWindowFps);
+        mWindow->SetMaximumFrameLatency(1);
+    }
+    GameEngine::RunCommands(mCommands, mSlots, mOwnedFrame);
+
+    sLastScheduledFps = mScheduledFps;
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    if (gPhaseWitnessEnabled) {
+        PhaseWitnessFinishSchedule();
+    }
+#endif
+}
+
+void GameEngine::ProcessGfxCommands(Gfx* commands) {
+    GraphicsFrameSchedule(commands).Consume();
 }
 
 bool GameEngine::IsAltAssetsEnabled() {
@@ -2026,6 +2399,12 @@ Fast::Interpreter* GameEngine_GetInterpreter() {
 }
 
 extern "C" float GameEngine_GetAspectRatio() {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    if (HasTickGameplayViewport()) {
+        sGameplayAspectGetterRead = true;
+        return sTickGameplayViewport.viewport.aspect;
+    }
+#endif
     auto interpreter = GameEngine_GetInterpreter();
     return interpreter->mCurDimensions.aspect_ratio;
 }
@@ -2188,32 +2567,35 @@ extern "C" float OTRGetHUDAspectRatio() {
     return ((float)CVarGetInteger("gHUDAspectRatio.X", 1) / (float)CVarGetInteger("gHUDAspectRatio.Y", 1));
 }
 
-extern "C" float OTRGetDimensionFromLeftEdge(float v) {
-    auto interpreter = GameEngine_GetInterpreter();
-    return (interpreter->mNativeDimensions.width / 2 -
-            interpreter->mNativeDimensions.height / 2 * interpreter->mCurDimensions.aspect_ratio + (v));
-}
-
-extern "C" float OTRGetDimensionFromRightEdge(float v) {
-    auto interpreter = GameEngine_GetInterpreter();
-    return (interpreter->mNativeDimensions.width / 2 +
-            interpreter->mNativeDimensions.height / 2 * interpreter->mCurDimensions.aspect_ratio - (v));
+static GameplayViewport GameplayViewportForEdges(float forcedAspect) {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    if (HasTickGameplayViewport()) {
+        const auto& viewport = sTickGameplayViewport.viewport;
+        return { forcedAspect > 0 ? forcedAspect : GameEngine_GetAspectRatio(), viewport.nativeWidth,
+                 viewport.nativeHeight };
+    }
+#endif
+    const auto* interpreter = GameEngine_GetInterpreter();
+    return { forcedAspect > 0 ? forcedAspect : interpreter->mCurDimensions.aspect_ratio,
+             interpreter->mNativeDimensions.width, interpreter->mNativeDimensions.height };
 }
 
 extern "C" float OTRGetDimensionFromLeftEdgeForcedAspect(float v, float aspectRatio) {
-    auto interpreter = GameEngine_GetInterpreter();
-    return (interpreter->mNativeDimensions.width / 2 -
-            interpreter->mNativeDimensions.height / 2 *
-                (aspectRatio > 0 ? aspectRatio : interpreter->mCurDimensions.aspect_ratio) +
-            (v));
+    const auto viewport = GameplayViewportForEdges(aspectRatio);
+    return viewport.nativeWidth / 2 - viewport.nativeHeight / 2 * viewport.aspect + v;
 }
 
 extern "C" float OTRGetDimensionFromRightEdgeForcedAspect(float v, float aspectRatio) {
-    auto interpreter = GameEngine_GetInterpreter();
-    return (interpreter->mNativeDimensions.width / 2 +
-            interpreter->mNativeDimensions.height / 2 *
-                (aspectRatio > 0 ? aspectRatio : interpreter->mCurDimensions.aspect_ratio) -
-            (v));
+    const auto viewport = GameplayViewportForEdges(aspectRatio);
+    return viewport.nativeWidth / 2 + viewport.nativeHeight / 2 * viewport.aspect - v;
+}
+
+extern "C" float OTRGetDimensionFromLeftEdge(float v) {
+    return OTRGetDimensionFromLeftEdgeForcedAspect(v, 0);
+}
+
+extern "C" float OTRGetDimensionFromRightEdge(float v) {
+    return OTRGetDimensionFromRightEdgeForcedAspect(v, 0);
 }
 
 extern "C" float OTRGetDimensionFromLeftEdgeOverride(float v) {

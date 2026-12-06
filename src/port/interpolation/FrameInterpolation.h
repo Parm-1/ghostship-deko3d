@@ -5,20 +5,29 @@
 #include "types.h"
 
 #ifdef __cplusplus
-#include <unordered_map>
+#include "fast/interpolation_replacements.h"
 #include "port/CoreMath.h"
 
 union Gfx;
+class OwnedSnowInterpolationSource;
 
 struct FrameInterpolationResult {
-    std::unordered_map<Mtx*, MtxF> mtx;
-    std::unordered_map<Gfx*, Gfx*> dl;
+    Fast::MatrixReplacements mtx;
+    Fast::DisplayListReplacements dl;
 #ifdef GHOSTSHIP_SWITCH_TRACE
     bool isKeyFrame = false;
+#elif defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+    bool usedOwnedSnowSource = false;
 #endif
 };
 
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+FrameInterpolationResult FrameInterpolation_Interpolate(float step, std::pmr::memory_resource* resource,
+                                                        std::pmr::monotonic_buffer_resource* snowResource = nullptr,
+                                                        const OwnedSnowInterpolationSource* snowSource = nullptr);
+#else
 FrameInterpolationResult FrameInterpolation_Interpolate(float step);
+#endif
 void FrameInterpolation_ApplyMatrixTransformations(Mat4* matrix, FVector pos, IRotator rot, FVector scale);
 
 extern "C" {
@@ -44,6 +53,11 @@ void FrameInterpolation_RecordSnowParticles(Gfx* dl,
 void FrameInterpolation_ShouldInterpolateFrame(bool shouldInterpolate);
 
 bool check_if_recording();
+
+#if defined(__SWITCH__) && !defined(ENABLE_SCRIPTING)
+void FrameInterpolation_BeginSceneRecording(void);
+void FrameInterpolation_EndSceneRecording(void);
+#endif
 
 void FrameInterpolation_StartRecord(void);
 

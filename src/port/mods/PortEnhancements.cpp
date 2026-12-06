@@ -1,6 +1,5 @@
 #include "PortEnhancements.h"
 #include "mirror/MirrorMode.h"
-#include <algorithm>
 
 #define INIT_EVENT_IDS
 
@@ -141,15 +140,6 @@ static void UpdateDrawDistanceHooks() {
 }
 
 static RegisterShipInitFunc sDrawDistanceInit(UpdateDrawDistanceHooks, { "gEnhancements.DisableDrawDistance" });
-
-float gObjectDrawDistanceMultiplier = 1.0f;
-
-static void UpdateObjectDrawDistance() {
-    const float multiplier = CVarGetFloat(CVAR_OBJECT_DRAW_DISTANCE, 1.0f);
-    gObjectDrawDistanceMultiplier = multiplier >= 1.0f ? std::min(multiplier, 10.0f) : 1.0f;
-}
-
-static RegisterShipInitFunc sObjectDrawDistanceInit(UpdateObjectDrawDistance, { CVAR_OBJECT_DRAW_DISTANCE });
 
 void PortEnhancements_Register() {
     // Register engine events

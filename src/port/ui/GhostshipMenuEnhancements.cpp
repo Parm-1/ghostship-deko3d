@@ -1,5 +1,4 @@
 #include "GhostshipMenu.h"
-#include "port/mods/PortEnhancements.h"
 
 #define CVAR_INT_SHIP_INIT(cvar, val) \
     CVarSetInteger(cvar, val);        \
@@ -51,19 +50,6 @@ void GhostshipMenu::AddMenuEnhancements() {
             "this setting has to be used or not."));
 
     AddWidget(path, "Game", WIDGET_SEPARATOR_TEXT);
-
-    AddWidget(path, "Object Draw Distance", WIDGET_CVAR_SLIDER_FLOAT)
-        .CVar(CVAR_OBJECT_DRAW_DISTANCE)
-        .RaceDisable(false)
-        .Options(FloatSliderOptions()
-                     .Min(1.0f)
-                     .Max(10.0f)
-                     .DefaultValue(1.0f)
-                     .Step(0.1f)
-                     .Format("%.1fx")
-                     .ShowButtons(true)
-                     .Tooltip("Extends object visibility. Higher values can reduce performance. "
-                              "Disable Draw Distance overrides this setting."));
 
     AddWidget(path, "Disable Draw Distance", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("DisableDrawDistance"))

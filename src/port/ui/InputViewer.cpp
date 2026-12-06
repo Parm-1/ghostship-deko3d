@@ -1,10 +1,10 @@
 #include "InputViewer.h"
+#include "port/GameplayControllerInput.h"
 #include "port/ShipCompat.h"
 
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <libultraship/libultra/controller.h>
 #include <ship/Context.h>
-#include <libultraship/controller/controldeck/ControlDeck.h>
 #include "port/ui/cvar_prefixes.h"
 #include <imgui.h>
 #include <spdlog/spdlog.h>
@@ -186,7 +186,7 @@ void InputViewer::DrawElement() {
         ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
 
-        OSContPad* pads = std::dynamic_pointer_cast<LUS::ControlDeck>(ShipCompat::GetControlDeck())->GetPads();
+        const OSContPad* pads = InputViewer_GetPads();
 
         ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoScrollbar |
                                        ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoBackground |

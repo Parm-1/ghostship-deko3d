@@ -2,6 +2,7 @@
 #include "port/SwitchTrace.h"
 #endif
 #include <libultraship.h>
+#include "fast/current_phase_witness.h"
 
 #include "sm64.h"
 #include "gfx_dimensions.h"
@@ -30,6 +31,11 @@
 #include "port/ui/TouchControls.h"
 #include "port/interpolation/FrameInterpolation.h"
 #include "port/features/Features.h"
+#include "port/CcmTickMotion.h"
+#include "port/CcmTexturePrefetch.h"
+#include "port/GameplayControllerInput.h"
+#include "port/OwnedGraphicsFrame.h"
+#include <string.h>
 
 extern void mirror_mode_invert_input(void);
 
@@ -270,6 +276,9 @@ void create_gfx_task_structure(void) {
     gGfxSPTask->task.t.data_size = entries * sizeof(Gfx);
     gGfxSPTask->task.t.yield_data_ptr = (u64 *) gGfxSPTaskYieldBuffer;
     gGfxSPTask->task.t.yield_data_size = OS_YIELD_DATA_SIZE;
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    OwnedGraphicsFrameSealPool(gGfxPool, gGfxPoolEnd);
+#endif
 }
 
 /**
@@ -341,19 +350,33 @@ void draw_reset_bars(void) {
     // osRecvMesg(&gGameVblankQueue, &gMainReceivedMesg, OS_MESG_BLOCK);
 }
 
-/**
- * Initial settings for the first rendered frame.
- */
-void render_init(void) {
-    gGfxPool = &gGfxPools[0];
+static void use_gfx_pool(struct GfxPool* pool) {
+    gGfxPool = pool;
     set_segment_base_addr(1, gGfxPool->buffer);
     gGfxSPTask = &gGfxPool->spTask;
     gDisplayListHead = gGfxPool->buffer;
     gGfxPoolEnd = (u8 *)(gGfxPool->buffer + GFX_POOL_SIZE);
+}
+
+static void publish_gfx_pool(void) {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    struct GfxPool* readyPool = OwnedGraphicsFramePublishPool(gGfxPool);
+    if (readyPool != gGfxPool) {
+        use_gfx_pool(readyPool);
+    }
+#endif
+}
+
+/**
+ * Initial settings for the first rendered frame.
+ */
+void render_init(void) {
+    select_gfx_pool();
     init_rcp();
     clear_framebuffer(0);
     end_master_display_list();
 
+    publish_gfx_pool();
     exec_display_list(&gGfxPool->spTask);
 
     sRenderingFramebuffer++;
@@ -364,11 +387,14 @@ void render_init(void) {
  * Selects the location of the F3D output buffer (gDisplayListHead).
  */
 void select_gfx_pool(void) {
-    gGfxPool = &gGfxPools[gGlobalTimer % ARRAY_COUNT(gGfxPools)];
-    set_segment_base_addr(1, gGfxPool->buffer);
-    gGfxSPTask = &gGfxPool->spTask;
-    gDisplayListHead = gGfxPool->buffer;
-    gGfxPoolEnd = (u8 *) (gGfxPool->buffer + GFX_POOL_SIZE);
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    struct GfxPool* ownedPool = OwnedGraphicsFrameAcquirePool();
+    if (ownedPool != NULL) {
+        use_gfx_pool(ownedPool);
+        return;
+    }
+#endif
+    use_gfx_pool(&gGfxPools[gGlobalTimer % ARRAY_COUNT(gGfxPools)]);
 }
 
 /**
@@ -385,6 +411,7 @@ void display_and_vsync(void) {
         gGoddardVblankCallback();
         gGoddardVblankCallback = NULL;
     }
+    publish_gfx_pool();
     if(GfxDebuggerIsDebuggingRequested()) {
         GfxDebuggerDebugDisplayList(gGfxPool->spTask.task.t.data_ptr);
     }
@@ -569,18 +596,16 @@ void run_demo_inputs(void) {
 /**
  * Update the controller struct with available inputs if present.
  */
-void read_controller_inputs(void) {
+static void apply_controller_inputs(bool didRead) {
     s32 i;
 
-    // If any controllers are plugged in, update the controller information.
-    if (gControllerBits) {
-        // osRecvMesg(&gSIEventMesgQueue, &gMainReceivedMesg, OS_MESG_BLOCK);
-        osContGetReadData(&gControllerPads[0]);
-        TouchControls_ApplyPad(&gControllerPads[0]);
 #if ENABLE_RUMBLE
+    if (didRead) {
         release_rumble_pak_control();
-#endif
     }
+#else
+    (void)didRead;
+#endif
     run_demo_inputs();
 
     for (i = 0; i < 2; i++) {
@@ -632,6 +657,26 @@ void read_controller_inputs(void) {
     gPlayer3Controller->buttonPressed = gPlayer1Controller->buttonPressed;
     gPlayer3Controller->buttonDown = gPlayer1Controller->buttonDown;
 }
+
+void read_controller_inputs(void) {
+    const bool didRead = gControllerBits != 0;
+    if (didRead) {
+        osContGetReadData(gControllerPads);
+        TouchControls_ApplyPad(gControllerPads);
+    }
+    apply_controller_inputs(didRead);
+}
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+void OwnedGameplayInputConsume(const struct GameplayControllerPacket* packet) {
+    if (packet->read == GameplayInputSampled) {
+        memcpy(gControllerPads, packet->pads, sizeof(gControllerPads));
+        apply_controller_inputs(true);
+    } else if (packet->read == GameplayInputNoBits) {
+        apply_controller_inputs(false);
+    }
+}
+#endif
 
 /**
  * Initialize the controller structs to point at the OSCont information.
@@ -729,6 +774,9 @@ void game_request_reset(void) {
 }
 
 void game_reboot(void) {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    CcmTexturePrefetchOnAreaExit();
+#endif
     sound_reset(0);
     sound_init_reset_state();
     ingame_menu_reset_state();
@@ -770,10 +818,19 @@ void update_vblank_reset(void) {
 
 void thread5_iteration(void){
     if (GfxDebuggerIsDebugging()) {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        CcmTickMotionCommit(false);
+        if (gPhaseWitnessEnabled && OwnedGameplayInputEnabled()) {
+            OwnedGameplayInputFinish(GameplayInputDebugger, false, NULL, gControllerPads, gPlayer1Controller);
+        }
+#endif
         exec_display_list(&gGfxPool->spTask);
         return;
     }
 
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    OwnedGameplayViewportBegin();
+#endif
     update_vblank_reset();
 
     if (gResetTimer != 0) {
@@ -782,6 +839,9 @@ void thread5_iteration(void){
     }
 #ifdef GHOSTSHIP_SWITCH_TRACE
     SwitchTraceLogicBegin();
+#endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    PhaseWitnessMark(PhaseLogicBegin, 0, 0);
 #endif
     FrameInterpolation_StartRecord();
     profiler_log_thread5_time(THREAD5_START);
@@ -797,29 +857,82 @@ void thread5_iteration(void){
 
     audio_game_loop_tick();
     select_gfx_pool();
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    const bool ownedInput = OwnedGameplayInputEnabled();
+    struct GameplayControllerPacket input;
+    input.read = GameplayInputCancelled;
+    const OSContPad* rawPad = NULL;
+    OSContPad retainedPad;
+    bool ticked = true;
+#endif
     CALL_CANCELLABLE_EVENT(GameReadInput) {
-        read_controller_inputs();
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        if (ownedInput) {
+            OwnedGameplayInputCapture(&input, gControllerBits != 0);
+            CcmTickMotionStage(&input);
+            if (gPhaseWitnessEnabled) {
+                if (input.read == GameplayInputSampled) {
+                    rawPad = input.pads;
+                } else {
+                    retainedPad = gControllerPads[0];
+                    rawPad = &retainedPad;
+                }
+            }
+            OwnedGameplayInputConsume(&input);
+        } else
+#endif
+        {
+            read_controller_inputs();
+        }
     }
     mirror_mode_invert_input();
     if (CVarGetInteger("gFrameAdvance", 0) == 1) {
         bool shouldTick = CVarGetInteger("gFrameAdvanceTick", 0);
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        ticked = shouldTick;
+#endif
         if (shouldTick) {
 #ifdef GHOSTSHIP_SWITCH_TRACE
             SwitchTraceLogicTick();
 #endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+            PhaseWitnessMark(PhaseTickBegin, 0, 0);
+#endif
             addr = level_script_execute(addr);
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+            PhaseWitnessMark(PhaseTickEnd, 0, 0);
+#endif
             CVarSetInteger("gFrameAdvanceTick", 0);
         }
     } else {
 #ifdef GHOSTSHIP_SWITCH_TRACE
         SwitchTraceLogicTick();
 #endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        PhaseWitnessMark(PhaseTickBegin, 0, 0);
+#endif
         addr = level_script_execute(addr);
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        PhaseWitnessMark(PhaseTickEnd, 0, 0);
+#endif
     }
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    CcmTickMotionCommit(ticked);
+#endif
 
     CALL_EVENT(GameLoopTick);
 #ifdef GHOSTSHIP_SWITCH_TRACE
     SwitchTraceLogicEnd();
+#endif
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    PhaseWitnessMark(PhaseLogicEnd, 0, 0);
+#endif
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    if (ownedInput) {
+        OwnedGameplayInputFinish(input.read, ticked, rawPad, gControllerPads, gPlayer1Controller);
+    }
+    OwnedGameplayViewportEnd();
 #endif
     display_and_vsync();
 

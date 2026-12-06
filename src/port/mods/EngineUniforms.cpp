@@ -4,6 +4,7 @@
 
 #include "sm64.h"
 #include "port/ShipInit.hpp"
+#include "port/OwnedGraphicsFrame.h"
 #include "port/events/Events.h"
 #include "game/area.h"
 #include "game/camera.h"
@@ -19,11 +20,18 @@ enum UniformSlot {
     WATER_SLOT = 7,
 };
 
+static void SetGameUniform(uint8_t index, const float values[4]) {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    values = OwnedGraphicsFrameStoreGameUniform(index, values);
+#endif
+    gfx_set_custom_uniform(index, values);
+}
+
 static void OnGameLoopTick(IEvent* event) {
     // Slot 2: Level/Area state (level, area, act, courseNum)
     float levelData[4] = { static_cast<float>(gCurrLevelNum), static_cast<float>(gCurrAreaIndex),
                            static_cast<float>(gCurrActNum), static_cast<float>(gCurrCourseNum) };
-    gfx_set_custom_uniform(LEVEL_STATE_SLOT, levelData);
+    SetGameUniform(LEVEL_STATE_SLOT, levelData);
 
     // Slot 3: Mario state (health 0-1, lives, coins, capTimer 0-1)
     float marioStateData[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -33,7 +41,7 @@ static void OnGameLoopTick(IEvent* event) {
         marioStateData[2] = static_cast<float>(gMarioState->numCoins);
         marioStateData[3] = static_cast<float>(gMarioState->capTimer) / 1200.0f;
     }
-    gfx_set_custom_uniform(MARIO_STATE_SLOT, marioStateData);
+    SetGameUniform(MARIO_STATE_SLOT, marioStateData);
 
     // Slot 4: Mario position (pos X, Y, Z, forwardVel)
     float marioPosData[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -43,11 +51,11 @@ static void OnGameLoopTick(IEvent* event) {
         marioPosData[2] = gMarioState->pos[2];
         marioPosData[3] = gMarioState->forwardVel;
     }
-    gfx_set_custom_uniform(MARIO_POS_SLOT, marioPosData);
+    SetGameUniform(MARIO_POS_SLOT, marioPosData);
 
     // Slot 5: Camera position (cam X, Y, Z, unused)
     float cameraPosData[4] = { gLakituState.curPos[0], gLakituState.curPos[1], gLakituState.curPos[2], 0.0f };
-    gfx_set_custom_uniform(CAMERA_POS_SLOT, cameraPosData);
+    SetGameUniform(CAMERA_POS_SLOT, cameraPosData);
 
     // Slot 6: Flags (mario flags, action, terrainType, cameraMode)
     float flagsData[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -61,7 +69,7 @@ static void OnGameLoopTick(IEvent* event) {
     if (gCamera) {
         flagsData[3] = static_cast<float>(gCamera->mode);
     }
-    gfx_set_custom_uniform(FLAGS_SLOT, flagsData);
+    SetGameUniform(FLAGS_SLOT, flagsData);
 
     // Slot 7: Water state (waterLevel Y, isUnderwater, isInTransition, particleFlags)
     float waterData[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -71,7 +79,7 @@ static void OnGameLoopTick(IEvent* event) {
         waterData[3] = static_cast<float>(gMarioState->particleFlags);
     }
     waterData[2] = (gWarpTransition.isActive) ? 1.0f : 0.0f;
-    gfx_set_custom_uniform(WATER_SLOT, waterData);
+    SetGameUniform(WATER_SLOT, waterData);
 }
 
 static void Init() {

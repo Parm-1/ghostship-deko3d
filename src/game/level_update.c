@@ -35,6 +35,8 @@
 #include "port/events/list/PlayerEvent.h"
 #include "port/mods/PortEnhancements.h"
 #include "port/features/Features.h"
+#include "port/CcmTexturePrefetch.h"
+#include "port/CcmTickMotion.h"
 
 #define PLAY_MODE_NORMAL 0
 #define PLAY_MODE_PAUSED 2
@@ -233,6 +235,9 @@ void set_play_mode(s16 playMode) {
 }
 
 void warp_special(s32 arg) {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    CcmTexturePrefetchOnAreaExit();
+#endif
     sCurrPlayMode = PLAY_MODE_CHANGE_LEVEL;
     D_80339ECA = 0;
     D_80339EE0 = arg;
@@ -633,6 +638,9 @@ void initiate_warp(s16 destLevel, s16 destArea, s16 destWarpNode, s32 arg3) {
     sWarpDest.nodeId = destWarpNode;
     sWarpDest.arg = arg3;
     CALL_EVENT(WarpStart, destLevel, destArea, destWarpNode);
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    CcmTexturePrefetchOnWarp(sWarpDest.levelNum & 0x7F, sWarpDest.areaIdx);
+#endif
 }
 
 // From Surface 0xD3 to 0xFC
@@ -1175,8 +1183,28 @@ s32 update_level(void) {
     return changeLevel;
 }
 
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+bool CcmTickMotionSceneReady(bool first) {
+    if (gCurrLevelNum != LEVEL_CCM || gCurrActNum != 1 || !gDebugLevelSelect ||
+        gCurrDemoInput != NULL || gCurrCreditsEntry != NULL || sCurrPlayMode != PLAY_MODE_NORMAL ||
+        sWarpDest.type != WARP_TYPE_NOT_WARPING || sDelayedWarpOp != WARP_OP_NONE || sTransitionTimer != 0 ||
+        gWarpTransition.isActive || gWarpTransition.pauseRendering || get_dialog_id() != DIALOG_NONE ||
+        gCurrentArea == NULL || gCurrentArea->index != 1 || gCurrentArea->camera == NULL ||
+        gCurrentArea->camera != gCamera || gCamera->cutscene != 0 || gMarioState->area != gCurrentArea ||
+        gMarioObject == NULL || gMarioState->marioObj != gMarioObject) {
+        return false;
+    }
+    return !first || (gMarioState->floor != NULL && (gMarioState->action & ACT_FLAG_IDLE) != 0);
+}
+#endif
+
 s32 init_level(void) {
     s32 val4 = FALSE;
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    const bool directCcmEntry = gCurrLevelNum == LEVEL_CCM && gCurrActNum == 1 && gDebugLevelSelect &&
+                               gPlayerSpawnInfos[0].areaIndex == 1 && sWarpDest.type == WARP_TYPE_NOT_WARPING &&
+                               gCurrDemoInput == NULL && gCurrCreditsEntry == NULL;
+#endif
 
     set_play_mode(PLAY_MODE_NORMAL);
 
@@ -1240,6 +1268,10 @@ s32 init_level(void) {
     if (gMarioState->action == ACT_INTRO_CUTSCENE) {
         sound_banks_disable(SEQ_PLAYER_SFX, SOUND_BANKS_DISABLED_DURING_INTRO_CUTSCENE);
     }
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    CcmTickMotionEnter(directCcmEntry);
+#endif
 
     return 1;
 }

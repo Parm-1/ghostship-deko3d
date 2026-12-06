@@ -27,6 +27,7 @@ struct Animation;
 struct CtlEntry;
 struct AudioBankSample;
 struct AudioSequenceData;
+struct OwnedGraphicsFrame;
 
 struct AllocationEntry {
   uint8_t* addr;
@@ -71,7 +72,8 @@ class GameEngine {
     void AudioInit();
     void FinishInit();
     void StartFrame() const;
-    static void RunCommands(Gfx* Commands, const std::vector<FrameInterpolationResult>& replacements);
+    static void RunCommands(Gfx* commands, const std::vector<FrameInterpolationResult>& replacements,
+                            OwnedGraphicsFrame* ownedFrame = nullptr);
     static uint32_t GetInterpolationFPS();
     static void HandleAudioThread();
     static void StartAudioFrame();

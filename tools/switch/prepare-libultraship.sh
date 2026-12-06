@@ -48,6 +48,9 @@ fi
 git -C "$staging" apply --index "$recipe_dir/libultraship-combiner-key.patch"
 if [[ $mode == deko3d ]]; then
     git -C "$staging" apply --index "$recipe_dir/libultraship-deko3d-fast3d.patch"
+    if [[ ${3:-} != trace ]]; then
+        git -C "$staging" apply --index "$recipe_dir/libultraship-deko3d-release.patch"
+    fi
 fi
 if [[ ${3:-} == trace ]]; then
     git -C "$staging" apply --index "$recipe_dir/libultraship-switch-trace.patch"

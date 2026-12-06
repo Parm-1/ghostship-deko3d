@@ -6,6 +6,11 @@
 #include <fast/resource/ResourceType.h>
 #include <fast/resource/type/DisplayList.h>
 
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+#include "game/shadow.h"
+#include "ship/resource/Fast3dResourceLoadScope.h"
+#endif
+
 std::unordered_map<std::string, std::unordered_map<std::string, std::vector<GfxPatch>>> originalGfx;
 
 // Attention! This is primarily for cosmetics & bug fixes. For things like mods and model replacement you should be
@@ -53,11 +58,36 @@ extern "C" void ResourceMgr_PatchGfxByName(const char* path, const char* patchNa
     }
 }
 
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+namespace {
+std::shared_ptr<Ship::IResource> LoadShadowDisplayList(const char* imgData) {
+    auto manager = ShipCompat::GetResourceManager();
+    // The caller verified the first signature. Keep empty and repeated
+    // signatures on the original recursive normalization path.
+    constexpr size_t signatureSize = sizeof("__OTR__") - 1;
+    const char* path = imgData + signatureSize;
+    if (*path != '\0' && !manager->OtrSignatureCheck(path)) {
+        Ship::Fast3dResourceLoadScope scope;
+        return manager->LoadResource(path);
+    }
+    return manager->LoadResource(imgData);
+}
+} // namespace
+
+template <bool Shadow>
+static void EmitDisplayList(Gfx* pkt, Gfx* dl) {
+#else
 extern "C" void gSPDisplayList(Gfx* pkt, Gfx* dl) {
+#endif
     char* imgData = (char*)dl;
 
     if (GameEngine_OTRSigCheck(imgData) == 1) {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+        auto resource = Shadow ? LoadShadowDisplayList(imgData)
+                               : ShipCompat::GetResourceManager()->LoadResource(imgData);
+#else
         auto resource = ShipCompat::GetResourceManager()->LoadResource(imgData);
+#endif
         auto res = std::static_pointer_cast<Fast::DisplayList>(resource);
         dl = &res->Instructions[0];
 #ifdef USE_GBI_TRACE
@@ -73,6 +103,17 @@ extern "C" void gSPDisplayList(Gfx* pkt, Gfx* dl) {
 
     __gSPDisplayList(pkt, dl);
 }
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+extern "C" void gSPDisplayList(Gfx* pkt, Gfx* dl) {
+    EmitDisplayList<false>(pkt, dl);
+}
+
+extern "C" void gSPShadowDisplayList(Gfx* pkt, Gfx* dl) {
+    EmitDisplayList<true>(pkt, dl);
+}
+
+#endif
 
 extern "C" void gSPVertex(Gfx* pkt, uintptr_t v, int n, int v0) {
 

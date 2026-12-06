@@ -13,6 +13,7 @@
 #include <string.h>
 #include "port/Engine.h"
 #include "FrameInterpolation.h"
+#include "SnowInterpolationSource.h"
 #include "matrix.h"
 #include "port/CoreMath.h"
 #include "engine/math_util.h"
@@ -59,24 +60,30 @@ static bool invert_matrix(const float m[16], float invOut[16]);
 using namespace std;
 
 #define SNOW_INTERP_RING 8
-#define SNOW_MAX_PARTICLES 140
-#define SNOW_MAX_GROUPS (SNOW_MAX_PARTICLES / 5)
+#define SNOW_MAX_GROUPS (SnowRecord::MaxParticles / 5)
 #define SNOW_MAX_GFX (1 + SNOW_MAX_GROUPS * 6 + 2)
 #define SNOW_MAX_VTX (SNOW_MAX_GROUPS * 15)
-
-struct SnowRecord {
-    Gfx* dl = nullptr;
-    float v1[3], v2[3], v3[3];
-    s32 mode;
-    s16 count;
-    float positions[SNOW_MAX_PARTICLES * 3];
-};
 
 static SnowRecord sCurSnow;
 static SnowRecord sPrevSnow;
 static Gfx sSnowGfxBuf[SNOW_INTERP_RING][SNOW_MAX_GFX];
 static Vtx sSnowVtxBuf[SNOW_INTERP_RING][SNOW_MAX_VTX];
 static int sSnowRingIdx = 0;
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+void OwnedSnowInterpolationSource::Capture(uint64_t serial, const void* poolEnd, size_t tailBytes) {
+    mPrevious = sPrevSnow;
+    mCurrent = sCurSnow;
+    mTailEnd = reinterpret_cast<uintptr_t>(poolEnd);
+    mTailBegin = mTailEnd - tailBytes;
+    mSerial = serial;
+}
+
+bool OwnedSnowInterpolationSource::ContainsCurrentDisplayList(size_t bytes) const {
+    const auto address = reinterpret_cast<uintptr_t>(mCurrent.dl);
+    return address >= mTailBegin && address <= mTailEnd && address % alignof(Gfx) == 0 && bytes <= mTailEnd - address;
+}
+#endif
 
 namespace {
 
@@ -318,14 +325,106 @@ union Data {
 };
 
 #if defined(__SWITCH__)
-struct Path {
-    explicit Path(pmr::memory_resource* storage) : children(storage), ops(storage), items(storage) {}
-    Path(Path&&) noexcept = default;
+struct ChildGroup;
 
-    pmr::map<label, pmr::vector<Path>> children;
-    pmr::map<Op, pmr::vector<Data>> ops;
-    pmr::vector<pair<Op, size_t>> items;
+struct OpGroup {
+    explicit OpGroup(pmr::memory_resource* storage) : repeated(storage) {}
+
+    Data& operator[](size_t index) {
+        return index == 0 ? first : repeated[index - 1];
+    }
+
+    size_t size() const {
+        return 1 + repeated.size();
+    }
+
+    Data first;
+    pmr::vector<Data> repeated;
 };
+
+struct Step {
+    Op op;
+    size_t index;
+    // Path moves transfer the first child group and the map nodes without
+    // moving the groups. Steps keep ordinals because repeated Paths can move.
+    union {
+        OpGroup* values;
+        ChildGroup* child;
+    };
+};
+
+struct Path {
+    explicit Path(pmr::memory_resource* storage);
+    Path(Path&& other) noexcept;
+    ~Path();
+
+    Path& OpenChild(label key);
+    Path* FindChild(label key, size_t index);
+
+    ChildGroup* first_child = nullptr;
+    pmr::map<label, ChildGroup> other_children;
+    pmr::map<Op, OpGroup> ops;
+    pmr::vector<Step> items;
+};
+
+struct ChildGroup {
+    ChildGroup(label key, pmr::memory_resource* storage) : key(key), first(storage), repeated(storage) {}
+
+    Path& operator[](size_t index) {
+        return index == 0 ? first : repeated[index - 1];
+    }
+
+    const label key;
+    Path first;
+    pmr::vector<Path> repeated;
+};
+
+Path::Path(pmr::memory_resource* storage) : other_children(storage), ops(storage), items(storage) {}
+
+Path::Path(Path&& other) noexcept
+    : first_child(exchange(other.first_child, nullptr)), other_children(move(other.other_children)),
+      ops(move(other.ops)), items(move(other.items)) {}
+
+Path::~Path() {
+    if (first_child) {
+        other_children.get_allocator().delete_object(first_child);
+    }
+}
+
+Path& Path::OpenChild(label key) {
+    auto allocator = other_children.get_allocator();
+    ChildGroup* group;
+    bool inserted;
+    if (!first_child) {
+        group = first_child = allocator.new_object<ChildGroup>(key, allocator.resource());
+        inserted = true;
+    } else if (first_child->key == key) {
+        group = first_child;
+        inserted = false;
+    } else {
+        auto [entry, created] = other_children.try_emplace(key, key, allocator.resource());
+        group = &entry->second;
+        inserted = created;
+    }
+
+    items.push_back({Op::OpenChild, inserted ? 0 : 1 + group->repeated.size(), {.child = group}});
+    return inserted ? group->first : group->repeated.emplace_back(allocator.resource());
+}
+
+Path* Path::FindChild(label key, size_t index) {
+    if (!first_child) {
+        return nullptr;
+    }
+    ChildGroup* group = first_child;
+    if (group->key != key) {
+        auto entry = other_children.find(key);
+        if (entry == other_children.end()) {
+            return nullptr;
+        }
+        group = &entry->second;
+    }
+    return index <= group->repeated.size() ? &(*group)[index] : nullptr;
+}
 
 struct Recording {
     void Reset() {
@@ -372,9 +471,17 @@ MtxF inv_actor_mtx;
 size_t inv_actor_mtx_path_index;
 
 Data& append(Op op) {
+#if defined(__SWITCH__)
+    auto& path = *current_path.back();
+    auto [entry, inserted] = path.ops.try_emplace(op, path.ops.get_allocator().resource());
+    auto& values = entry->second;
+    path.items.push_back({op, inserted ? 0 : values.size(), {.values = &values}});
+    return inserted ? values.first : values.repeated.emplace_back();
+#else
     auto& m = current_path.back()->ops[op];
     current_path.back()->items.emplace_back(op, m.size());
     return m.emplace_back();
+#endif
 }
 
 MtxF* Matrix_GetCurrent() {
@@ -384,14 +491,20 @@ MtxF* Matrix_GetCurrent() {
 struct InterpolateCtx {
     float step;
     float w;
-    unordered_map<Mtx*, MtxF> mtx_replacements;
-    unordered_map<Gfx*, Gfx*> dl_replacements;
+    Fast::MatrixReplacements mtx_replacements;
+    Fast::DisplayListReplacements dl_replacements;
     MtxF tmp_mtxf, tmp_mtxf2;
     Mat3 tmp_mat3;
     Vec3f tmp_vec3f, tmp_vec3f2;
     Vec3s tmp_vec3s;
     int32_t tmp32[2];
     MtxF actor_mtx;
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+    explicit InterpolateCtx(std::pmr::memory_resource* resource)
+        : mtx_replacements(resource), dl_replacements(resource) {
+    }
+#endif
 
     MtxF* new_replacement(Mtx* addr) {
         return &mtx_replacements[addr];
@@ -669,9 +782,22 @@ struct InterpolateCtx {
 
     void interpolate_branch(Path* old_path, Path* new_path) {
         for (auto& item : new_path->items) {
-            Data& new_op = new_path->ops[item.first][item.second];
+#if defined(__SWITCH__)
+            const auto op = item.op;
+            const auto index = item.index;
+            if (op == Op::OpenChild) {
+                auto& child = (*item.child)[index];
+                auto* reference = old_path->FindChild(item.child->key, index);
+                interpolate_branch(reference ? reference : &child, &child);
+                continue;
+            }
+            Data& new_op = (*item.values)[index];
+#else
+            const auto op = item.first;
+            const auto index = item.second;
+            Data& new_op = new_path->ops[op][index];
 
-            if (item.first == Op::OpenChild) {
+            if (op == Op::OpenChild) {
                 if (auto it = old_path->children.find(new_op.open_child.key);
                     it != old_path->children.end() && new_op.open_child.idx < it->second.size()) {
                     interpolate_branch(&it->second[new_op.open_child.idx],
@@ -683,21 +809,23 @@ struct InterpolateCtx {
                 continue;
             }
 
-            if (item.first == Op::AnimatedPartMatrix || item.first == Op::BillboardMatrix ||
-                item.first == Op::ScaleMatrix) {
+#endif
+
+            if (op == Op::AnimatedPartMatrix || op == Op::BillboardMatrix ||
+                op == Op::ScaleMatrix) {
                 Data* old_op = nullptr;
-                if (auto it = old_path->ops.find(item.first);
-                    it != old_path->ops.end() && item.second < it->second.size()) {
-                    old_op = &it->second[item.second];
+                if (auto it = old_path->ops.find(op);
+                    it != old_path->ops.end() && index < it->second.size()) {
+                    old_op = &it->second[index];
                 }
-                interpolate_parent_relative(item.first, old_op, new_op);
+                interpolate_parent_relative(op, old_op, new_op);
                 continue;
             }
 
-            if (auto it = old_path->ops.find(item.first); it != old_path->ops.end()) {
-                if (item.second < it->second.size()) {
-                    Data& old_op = it->second[item.second];
-                    switch (item.first) {
+            if (auto it = old_path->ops.find(op); it != old_path->ops.end()) {
+                if (index < it->second.size()) {
+                    Data& old_op = it->second[index];
+                    switch (op) {
                         case Op::OpenChild:
                         case Op::CloseChild:
                         case Op::Marker:
@@ -961,8 +1089,15 @@ struct InterpolateCtx {
 
 } // anonymous namespace
 
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+FrameInterpolationResult FrameInterpolation_Interpolate(float step, std::pmr::memory_resource* resource,
+                                                        std::pmr::monotonic_buffer_resource* snowResource,
+                                                        [[maybe_unused]] const OwnedSnowInterpolationSource* snowSource) {
+    InterpolateCtx ctx(resource);
+#else
 FrameInterpolationResult FrameInterpolation_Interpolate(float step) {
     InterpolateCtx ctx;
+#endif
     ctx.step = step;
     ctx.w = 1.0f - step;
 #if defined(__SWITCH__)
@@ -971,19 +1106,46 @@ FrameInterpolationResult FrameInterpolation_Interpolate(float step) {
     ctx.interpolate_branch(&previous_recording.root_path, &current_recording.root_path);
 #endif
 
-    // Snow particle interpolation: build a patched DL with lerped vertex positions.
-    if (sPrevSnow.dl && sCurSnow.dl && sCurSnow.count > 0) {
-        int ring = sSnowRingIdx;
-        sSnowRingIdx = (sSnowRingIdx + 1) % SNOW_INTERP_RING;
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+    if (snowResource && !snowSource) {
+        return { std::move(ctx.mtx_replacements), std::move(ctx.dl_replacements) };
+    }
+    const SnowRecord& prevSnow = snowSource ? snowSource->Previous() : sPrevSnow;
+    const SnowRecord& curSnow = snowSource ? snowSource->Current() : sCurSnow;
+#else
+    const SnowRecord& prevSnow = sPrevSnow;
+    const SnowRecord& curSnow = sCurSnow;
+#endif
 
-        int groups = sCurSnow.count / 5;
+    // Only the current display list supplies commands. The previous address
+    // indicates recording presence and can belong to a different bank.
+    if (prevSnow.dl && curSnow.dl && curSnow.count > 0) {
+        int groups = curSnow.count / 5;
         int dl_size = 1 + groups * 6 + 2;
-        int min_count = (sPrevSnow.count < sCurSnow.count) ? sPrevSnow.count : sCurSnow.count;
+        int min_count = (prevSnow.count < curSnow.count) ? prevSnow.count : curSnow.count;
+        const size_t dl_bytes = static_cast<size_t>(dl_size) * sizeof(Gfx);
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        if (snowSource && !snowSource->ContainsCurrentDisplayList(dl_bytes)) {
+            return { std::move(ctx.mtx_replacements), std::move(ctx.dl_replacements) };
+        }
+#endif
 
-        Gfx* out_dl = sSnowGfxBuf[ring];
-        Vtx* out_vtx = sSnowVtxBuf[ring];
+        Gfx* out_dl;
+        Vtx* out_vtx;
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+        if (snowResource) {
+            out_dl = std::pmr::polymorphic_allocator<Gfx>{ snowResource }.allocate(dl_size);
+            out_vtx = groups ? std::pmr::polymorphic_allocator<Vtx>{ snowResource }.allocate(groups * 15) : nullptr;
+        } else
+#endif
+        {
+            int ring = sSnowRingIdx;
+            sSnowRingIdx = (sSnowRingIdx + 1) % SNOW_INTERP_RING;
+            out_dl = sSnowGfxBuf[ring];
+            out_vtx = sSnowVtxBuf[ring];
+        }
 
-        memcpy(out_dl, sCurSnow.dl, (size_t)dl_size * sizeof(Gfx));
+        memcpy(out_dl, curSnow.dl, dl_bytes);
 
         // Texture-coordinate layout for the 3 snowflake triangle vertices (from gSnowTempVtx).
         static const short kTC[3][2] = { { 0, 0 }, { 0, 960 }, { 960, 0 } };
@@ -996,22 +1158,22 @@ FrameInterpolationResult FrameInterpolation_Interpolate(float step) {
 
                 float px, py, pz;
                 if (pidx < min_count) {
-                    float ox = sPrevSnow.positions[pidx * 3 + 0];
-                    float oy = sPrevSnow.positions[pidx * 3 + 1];
-                    float oz = sPrevSnow.positions[pidx * 3 + 2];
-                    float nx = sCurSnow.positions[pidx * 3 + 0];
-                    float ny = sCurSnow.positions[pidx * 3 + 1];
-                    float nz = sCurSnow.positions[pidx * 3 + 2];
+                    float ox = prevSnow.positions[pidx * 3 + 0];
+                    float oy = prevSnow.positions[pidx * 3 + 1];
+                    float oz = prevSnow.positions[pidx * 3 + 2];
+                    float nx = curSnow.positions[pidx * 3 + 0];
+                    float ny = curSnow.positions[pidx * 3 + 1];
+                    float nz = curSnow.positions[pidx * 3 + 2];
                     px = ox * ctx.w + nx * step;
                     py = oy * ctx.w + ny * step;
                     pz = oz * ctx.w + nz * step;
                 } else {
-                    px = sCurSnow.positions[pidx * 3 + 0];
-                    py = sCurSnow.positions[pidx * 3 + 1];
-                    pz = sCurSnow.positions[pidx * 3 + 2];
+                    px = curSnow.positions[pidx * 3 + 0];
+                    py = curSnow.positions[pidx * 3 + 1];
+                    pz = curSnow.positions[pidx * 3 + 2];
                 }
 
-                const float* voff = (vt == 0) ? sCurSnow.v1 : (vt == 1) ? sCurSnow.v2 : sCurSnow.v3;
+                const float* voff = (vt == 0) ? curSnow.v1 : (vt == 1) ? curSnow.v2 : curSnow.v3;
 
                 Vtx& ov = out_vtx[vtx_off + k];
                 ov.v.ob[0] = px + voff[0];
@@ -1030,7 +1192,10 @@ FrameInterpolationResult FrameInterpolation_Interpolate(float step) {
             vtx_off += 15;
         }
 
-        ctx.dl_replacements[sCurSnow.dl] = out_dl;
+        ctx.dl_replacements[curSnow.dl] = out_dl;
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
+        return { std::move(ctx.mtx_replacements), std::move(ctx.dl_replacements), snowSource != nullptr };
+#endif
     }
 
     return { std::move(ctx.mtx_replacements), std::move(ctx.dl_replacements) };
@@ -1043,8 +1208,30 @@ void FrameInterpolation_ShouldInterpolateFrame(bool shouldInterpolate) {
     is_recording = shouldInterpolate;
 }
 
+#if defined(__SWITCH__) && !defined(ENABLE_SCRIPTING)
+static std::optional<bool> sSceneAllowsRecording;
+
+void FrameInterpolation_BeginSceneRecording(void) {
+    // The native Switch settings UI runs after scene construction. Sample
+    // the rate here even if the camera initially suppresses recording.
+    sSceneAllowsRecording = GameEngine::GetInterpolationFPS() != 30;
+}
+
+void FrameInterpolation_EndSceneRecording(void) {
+    sSceneAllowsRecording.reset();
+}
+#endif
+
 bool check_if_recording() {
-    return (is_recording && skip_depth == 0 && GameEngine::GetInterpolationFPS() != 30);
+    if (!is_recording || skip_depth != 0) {
+        return false;
+    }
+#if defined(__SWITCH__) && !defined(ENABLE_SCRIPTING)
+    if (sSceneAllowsRecording.has_value()) {
+        return *sSceneAllowsRecording;
+    }
+#endif
+    return GameEngine::GetInterpolationFPS() != 30;
 }
 
 void FrameInterpolation_StartRecord(void) {
@@ -1089,12 +1276,12 @@ void FrameInterpolation_RecordOpenChild(const void* a, uintptr_t b) {
         return;
     }
     label key = { a, b };
-    auto& m = current_path.back()->children[key];
-    append(Op::OpenChild).open_child = { key, m.size() };
 #if defined(__SWITCH__)
-    current_path.push_back(&m.emplace_back(m.get_allocator().resource()));
+    current_path.push_back(&current_path.back()->OpenChild(key));
 #else
-    current_path.push_back(&m.emplace_back());
+    auto& matches = current_path.back()->children[key];
+    append(Op::OpenChild).open_child = {key, matches.size()};
+    current_path.push_back(&matches.emplace_back());
 #endif
 }
 
@@ -1410,7 +1597,7 @@ void FrameInterpolation_RecordSkinMatrixMtxFToMtx(MtxF* src, Mtx* dest) {
 
 void FrameInterpolation_RecordSnowParticles(Gfx* dl, f32 v1x, f32 v1y, f32 v1z, f32 v2x, f32 v2y, f32 v2z, f32 v3x,
                                             f32 v3y, f32 v3z, s32 mode, s16 count, const f32* positions3f) {
-    if (!check_if_recording() || count <= 0 || count > SNOW_MAX_PARTICLES) {
+    if (!check_if_recording() || count <= 0 || count > SnowRecord::MaxParticles) {
         return;
     }
     sCurSnow.dl = dl;

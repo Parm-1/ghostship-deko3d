@@ -56,4 +56,16 @@ extern_s f32 gShadowFloorHeight;
  */
 Gfx *create_shadow_below_xyz(f32 xPos, f32 yPos, f32 zPos, s16 shadowScale, u8 shadowSolidity, s8 shadowType);
 
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+#ifdef __cplusplus
+extern "C" {
+#endif
+void gSPShadowDisplayList(Gfx* packet, Gfx* displayList);
+#ifdef __cplusplus
+}
+#endif
+#else
+#define gSPShadowDisplayList gSPDisplayList
+#endif
+
 #endif // SHADOW_H

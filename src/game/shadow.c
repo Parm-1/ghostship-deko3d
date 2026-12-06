@@ -44,6 +44,12 @@ struct Shadow {
     u8 solidity;
 };
 
+struct ShadowVertexTransform {
+    f32 tiltedScale;
+    f32 downwardSin;
+    f32 downwardCos;
+};
+
 /**
  * Constant to indicate that a shadow should not be drawn.
  * This is used to disable shadows during specific frames of Mario's
@@ -355,10 +361,8 @@ void get_vertex_coords(s8 index, s8 shadowVertexType, s8 *xCoord, s8 *zCoord) {
  * vertex and 4 vertex cases are identical, and the above-described clamping
  * behavior is overwritten.
  */
-void calculate_vertex_xyz(s8 index, struct Shadow s, f32 *xPosVtx, f32 *yPosVtx, f32 *zPosVtx,
-                          s8 shadowVertexType) {
-    f32 tiltedScale = cosf(s.floorTilt * M_PI / 180.0) * s.shadowScale;
-    f32 downwardAngle = s.floorDownwardAngle * M_PI / 180.0;
+static void calculate_vertex_xyz(s8 index, struct Shadow s, const struct ShadowVertexTransform *transform,
+                                 f32 *xPosVtx, f32 *yPosVtx, f32 *zPosVtx, s8 shadowVertexType) {
     f32 halfScale;
     f32 halfTiltedScale;
     s8 xCoordUnit;
@@ -369,10 +373,10 @@ void calculate_vertex_xyz(s8 index, struct Shadow s, f32 *xPosVtx, f32 *yPosVtx,
     get_vertex_coords(index, shadowVertexType, &xCoordUnit, &zCoordUnit);
 
     halfScale = (xCoordUnit * s.shadowScale) / 2.0;
-    halfTiltedScale = (zCoordUnit * tiltedScale) / 2.0;
+    halfTiltedScale = (zCoordUnit * transform->tiltedScale) / 2.0;
 
-    *xPosVtx = (halfTiltedScale * sinf(downwardAngle)) + (halfScale * cosf(downwardAngle)) + s.parentX;
-    *zPosVtx = (halfTiltedScale * cosf(downwardAngle)) - (halfScale * sinf(downwardAngle)) + s.parentZ;
+    *xPosVtx = (halfTiltedScale * transform->downwardSin) + (halfScale * transform->downwardCos) + s.parentX;
+    *zPosVtx = (halfTiltedScale * transform->downwardCos) - (halfScale * transform->downwardSin) + s.parentZ;
 
     if (gShadowAboveWaterOrLava) {
         *yPosVtx = s.floorHeight;
@@ -421,7 +425,8 @@ s16 floor_local_tilt(struct Shadow s, f32 vtxX, f32 vtxY, f32 vtxZ) {
 /**
  * Make a particular vertex from a shadow, calculating its position and solidity.
  */
-void make_shadow_vertex(Vtx *vertices, s8 index, struct Shadow s, s8 shadowVertexType) {
+static void make_shadow_vertex(Vtx *vertices, s8 index, struct Shadow s,
+                               const struct ShadowVertexTransform *transform, s8 shadowVertexType) {
     f32 xPosVtx, yPosVtx, zPosVtx;
     f32 relX, relY, relZ;
 
@@ -430,7 +435,7 @@ void make_shadow_vertex(Vtx *vertices, s8 index, struct Shadow s, s8 shadowVerte
         solidity = 200;
     }
 
-    calculate_vertex_xyz(index, s, &xPosVtx, &yPosVtx, &zPosVtx, shadowVertexType);
+    calculate_vertex_xyz(index, s, transform, &xPosVtx, &yPosVtx, &zPosVtx, shadowVertexType);
 
     /**
      * This is the hack that makes "SHADOW_WITH_9_VERTS" act identically to
@@ -459,29 +464,41 @@ void make_shadow_vertex(Vtx *vertices, s8 index, struct Shadow s, s8 shadowVerte
     make_shadow_vertex_at_xyz(vertices, index, relX, relY, relZ, solidity, shadowVertexType);
 }
 
+static void make_shadow_vertices(Vtx *vertices, struct Shadow shadow, s8 shadowVertexType) {
+    // The scale and angle are shared by every vertex in this shadow.
+    f32 tiltedScale = cosf(shadow.floorTilt * M_PI / 180.0) * shadow.shadowScale;
+    f32 downwardAngle = shadow.floorDownwardAngle * M_PI / 180.0;
+    const struct ShadowVertexTransform transform = { tiltedScale, sinf(downwardAngle), cosf(downwardAngle) };
+    s32 count = shadowVertexType == SHADOW_WITH_9_VERTS ? 9 : 4;
+
+    for (s32 i = 0; i < count; i++) {
+        make_shadow_vertex(vertices, i, shadow, &transform, shadowVertexType);
+    }
+}
+
 /**
  * Add a shadow to the given display list.
  */
 void add_shadow_to_display_list(Gfx *displayListHead, Vtx *verts, s8 shadowVertexType, s8 shadowShape) {
     switch (shadowShape) {
         case SHADOW_SHAPE_CIRCLE:
-            gSPDisplayList(displayListHead++, dl_shadow_circle);
+            gSPShadowDisplayList(displayListHead++, dl_shadow_circle);
             break;
         case SHADOW_SHAPE_SQUARE:
-            gSPDisplayList(displayListHead++, dl_shadow_square);
+            gSPShadowDisplayList(displayListHead++, dl_shadow_square);
             break;
     }
     switch (shadowVertexType) {
         case SHADOW_WITH_9_VERTS:
             gSPVertex(displayListHead++, verts, 9, 0);
-            gSPDisplayList(displayListHead++, dl_shadow_9_verts);
+            gSPShadowDisplayList(displayListHead++, dl_shadow_9_verts);
             break;
         case SHADOW_WITH_4_VERTS:
             gSPVertex(displayListHead++, verts, 4, 0);
-            gSPDisplayList(displayListHead++, dl_shadow_4_verts);
+            gSPShadowDisplayList(displayListHead++, dl_shadow_4_verts);
             break;
     }
-    gSPDisplayList(displayListHead++, dl_shadow_end);
+    gSPShadowDisplayList(displayListHead++, dl_shadow_end);
     gSPEndDisplayList(displayListHead);
 }
 
@@ -595,7 +612,6 @@ Gfx *create_shadow_player(f32 xPos, f32 yPos, f32 zPos, s16 shadowScale, u8 soli
     Gfx *displayList;
     struct Shadow shadow;
     s8 ret;
-    s32 i;
 
     // Update global variables about whether Mario is on a flying carpet.
     if (gCurrLevelNum == LEVEL_RR && sSurfaceTypeBelowShadow != SURFACE_DEATH_PLANE) {
@@ -633,9 +649,7 @@ Gfx *create_shadow_player(f32 xPos, f32 yPos, f32 zPos, s16 shadowScale, u8 soli
 
     correct_lava_shadow_height(&shadow);
 
-    for (i = 0; i < 9; i++) {
-        make_shadow_vertex(verts, i, shadow, SHADOW_WITH_9_VERTS);
-    }
+    make_shadow_vertices(verts, shadow, SHADOW_WITH_9_VERTS);
     add_shadow_to_display_list(displayList, verts, SHADOW_WITH_9_VERTS, SHADOW_SHAPE_CIRCLE);
     return displayList;
 }
@@ -647,7 +661,6 @@ Gfx *create_shadow_circle_9_verts(f32 xPos, f32 yPos, f32 zPos, s16 shadowScale,
     Vtx *verts;
     Gfx *displayList;
     struct Shadow shadow;
-    s32 i;
 
     if (init_shadow(&shadow, xPos, yPos, zPos, shadowScale, solidity) != 0) {
         return NULL;
@@ -659,9 +672,7 @@ Gfx *create_shadow_circle_9_verts(f32 xPos, f32 yPos, f32 zPos, s16 shadowScale,
     if (verts == NULL || displayList == NULL) {
         return 0;
     }
-    for (i = 0; i < 9; i++) {
-        make_shadow_vertex(verts, i, shadow, SHADOW_WITH_9_VERTS);
-    }
+    make_shadow_vertices(verts, shadow, SHADOW_WITH_9_VERTS);
     add_shadow_to_display_list(displayList, verts, SHADOW_WITH_9_VERTS, SHADOW_SHAPE_CIRCLE);
     return displayList;
 }
@@ -673,7 +684,6 @@ Gfx *create_shadow_circle_4_verts(f32 xPos, f32 yPos, f32 zPos, s16 shadowScale,
     Vtx *verts;
     Gfx *displayList;
     struct Shadow shadow;
-    s32 i;
 
     if (init_shadow(&shadow, xPos, yPos, zPos, shadowScale, solidity) != 0) {
         return NULL;
@@ -686,9 +696,7 @@ Gfx *create_shadow_circle_4_verts(f32 xPos, f32 yPos, f32 zPos, s16 shadowScale,
         return 0;
     }
 
-    for (i = 0; i < 4; i++) {
-        make_shadow_vertex(verts, i, shadow, SHADOW_WITH_4_VERTS);
-    }
+    make_shadow_vertices(verts, shadow, SHADOW_WITH_4_VERTS);
     add_shadow_to_display_list(displayList, verts, SHADOW_WITH_4_VERTS, SHADOW_SHAPE_CIRCLE);
     return displayList;
 }
