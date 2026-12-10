@@ -13,7 +13,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
     if(GHOSTSHIP_SWITCH_TRACE AND NOT EXISTS "${LIBULTRASHIP_SOURCE_DIR}/include/fast/switch_trace.h")
         message(FATAL_ERROR "Prepare libultraship with tools/switch/prepare-libultraship.sh <directory> <backend> trace")
     endif()
-    if(GHOSTSHIP_SWITCH_DEKO3D AND NOT EXISTS "${LIBULTRASHIP_SOURCE_DIR}/cmake/dependencies/switch-deko3d.cmake")
+    if(GHOSTSHIP_SWITCH_DEKO3D
+       AND NOT EXISTS "${LIBULTRASHIP_SOURCE_DIR}/cmake/dependencies/switch-deko3d.cmake"
+       AND NOT EXISTS "${LIBULTRASHIP_SOURCE_DIR}/cmake/dependencies/switch.cmake")
         message(FATAL_ERROR "Prepare the deko3d libultraship source with tools/switch/prepare-libultraship.sh and set GHOSTSHIP_SWITCH_LIBULTRASHIP_SOURCE_DIR")
     endif()
 endif()
