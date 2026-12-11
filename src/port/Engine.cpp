@@ -30,6 +30,7 @@
 #include "port/importer/AudioSequenceFactory.h"
 #include "port/importer/DialogFactory.h"
 #include "port/importer/DictionaryFactory.h"
+#include "port/importer/VertexFactory.h"
 #include "port/importer/ResourceType.h"
 #include "port/interpolation/FrameInterpolation.h"
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
@@ -278,6 +279,10 @@ OTRVersion DetectOTRVersion(std::string fileName) {
 }
 
 bool VerifyArchiveVersion(OTRVersion version) {
+    // Fork 3.1 retains the upstream 3.0 asset format and desktop extractor.
+    if (version.major == 3 && version.minor == 0) {
+        return true;
+    }
     return version.major == gBuildVersionMajor && version.minor == gBuildVersionMinor;
 }
 
@@ -882,7 +887,7 @@ void GameEngine::FinishInit() {
                                     "RawTexture", static_cast<uint32_t>(SM64::ResourceType::RawTexture), 0);
     loader->RegisterResourceFactory(std::make_shared<MK64::ResourceFactoryBinaryRawTextureV1>(), RESOURCE_FORMAT_BINARY,
                                     "RawTexture", static_cast<uint32_t>(SM64::ResourceType::RawTexture), 1);
-    loader->RegisterResourceFactory(std::make_shared<Fast::ResourceFactoryBinaryVertexV0>(), RESOURCE_FORMAT_BINARY,
+    loader->RegisterResourceFactory(std::make_shared<SM64::VertexFactoryV0>(), RESOURCE_FORMAT_BINARY,
                                     "Vertex", static_cast<uint32_t>(Fast::ResourceType::Vertex), 0);
     loader->RegisterResourceFactory(std::make_shared<Fast::ResourceFactoryXMLVertexV0>(), RESOURCE_FORMAT_XML, "Vertex",
                                     static_cast<uint32_t>(Fast::ResourceType::Vertex), 0);
