@@ -754,26 +754,36 @@ bool sCcmTexturePrefetchEnabled = false;
 bool sCcmDoorReadinessEnabled = false;
 bool sCcmBobombReadinessEnabled = false;
 
-void SeedSharedHdTexture(Fast::Interpreter& interpreter) {
+void SeedSharedHdTextures(Fast::Interpreter& interpreter) {
     auto* renderer = interpreter.GetCurrentRenderingAPI();
     if (std::string_view(renderer->GetName()) != "deko3d" ||
         !CVarGetInteger("gDeveloperTools.ExperimentalPreparedTextures", 0)) {
         return;
     }
     const auto manager = ShipCompat::GetResourceManager();
-    constexpr auto path = "alt/actors/star/star_surface";
-    if (!manager->IsAltAssetsEnabled() || !manager->GetArchiveManager()->HasFile(path)) {
+    if (!manager->IsAltAssetsEnabled()) {
         return;
     }
-    // Pilot one shared texture while startup owns the archive mapping.
-    // Steady-state streaming must use a stable source rather than borrowing
-    // a live archive reader across remounts.
-    const auto start = std::chrono::steady_clock::now();
-    auto texture = std::dynamic_pointer_cast<Fast::Texture>(manager->LoadResource(path, /*loadExact=*/true));
-    const bool queued =
-        static_cast<Fast::GfxRenderingAPIDeko3d*>(renderer)->QueuePreparedTexture(std::move(texture));
-    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    SPDLOG_INFO("Prepared HD startup request: queued={}, archive acquisition {:.1f} ms", queued, ms);
+
+    // Acquire immutable resources while startup owns the archive mapping.
+    constexpr const char* paths[] = {
+        "alt/actors/star/star_surface",
+        "alt/textures/outside/castle_grounds_textures.0B000",
+        "alt/actors/king_bobomb/king_bob-omb_crown_rim",
+    };
+    const bool batch = CVarGetInteger("gDeveloperTools.ExperimentalPreparedTextureBatch", 0);
+    auto* deko3d = static_cast<Fast::GfxRenderingAPIDeko3d*>(renderer);
+    for (auto path : paths) {
+        if ((!batch && path != paths[0]) || !manager->GetArchiveManager()->HasFile(path)) {
+            continue;
+        }
+        const auto start = std::chrono::steady_clock::now();
+        auto texture = std::dynamic_pointer_cast<Fast::Texture>(manager->LoadResource(path, /*loadExact=*/true));
+        const bool queued = deko3d->QueuePreparedTexture(std::move(texture), path != paths[0]);
+        const double elapsed = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start).count();
+        SPDLOG_INFO("Prepared HD startup request: queued={}, archive acquisition {:.1f} ms ({})", queued, elapsed, path);
+    }
 }
 
 void PrepareCcmTexturePrefetch() {
@@ -964,7 +974,7 @@ void GameEngine::FinishInit() {
     PrepareCcmTexturePrefetch();
     if (gsFast3dWindow) {
         if (auto interpreter = gsFast3dWindow->GetInterpreterWeak().lock()) {
-            SeedSharedHdTexture(*interpreter);
+            SeedSharedHdTextures(*interpreter);
         }
     }
 #endif

@@ -1,12 +1,12 @@
 diff --git a/include/fast/backends/gfx_deko3d.h b/include/fast/backends/gfx_deko3d.h
-index 4f552c75..98a3848d 100644
+index 4f552c75..f14c24cb 100644
 --- a/include/fast/backends/gfx_deko3d.h
 +++ b/include/fast/backends/gfx_deko3d.h
 @@ -52,6 +52,10 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI {
      void UploadTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height) override;
      void UploadTextureMip(const uint8_t* rgba32Buf, uint32_t width, uint32_t height, uint32_t level,
                            uint32_t totalLevels) override;
-+    bool QueuePreparedTexture(std::shared_ptr<Texture> resource);
++    bool QueuePreparedTexture(std::shared_ptr<Texture> resource, bool expires);
 +    bool UsePreparedTexture(const Texture& resource);
 +    void BeginPreparedTextureGroup();
 +    void CancelPreparedTextures();
@@ -36,16 +36,17 @@ index b1cdc41b..3977f3fe 100644
          double shaderMs = 0;
          int textures = 0;
 diff --git a/include/fast/resource/type/Texture.h b/include/fast/resource/type/Texture.h
-index f8575be0..8db8e9b8 100644
+index f8575be0..f4e579f7 100644
 --- a/include/fast/resource/type/Texture.h
 +++ b/include/fast/resource/type/Texture.h
-@@ -39,6 +39,11 @@ class Texture final : public Ship::Resource<uint8_t> {
+@@ -39,6 +39,12 @@ class Texture final : public Ship::Resource<uint8_t> {
      uint8_t* ImageData = nullptr;
      // When set, ImageData points into this buffer and must not be delete[]-ed.
      std::shared_ptr<std::vector<char>> mImageBuffer;
 +#ifdef GHOSTSHIP_SWITCH_DEKO3D
 +    const uint8_t* PreparedMipData = nullptr;
 +    uint32_t PreparedMipLevels = 0;
++    uint32_t PreparedWidth = 0;
 +    uint32_t PreparedHeight = 0;
 +#endif
 
@@ -189,7 +190,7 @@ index d7663938..68fe2ac1 100644
      { 0x0000000001080708ULL, 0x000001fffe000001ULL, 22, 18 },
      { 0x0000000007080708ULL, 0x000001fffe000001ULL, 22, 8 },
 diff --git a/src/fast/backends/deko3d_builtin_ready_inputs.cmake b/src/fast/backends/deko3d_builtin_ready_inputs.cmake
-index 1f730d58..33af0a33 100644
+index 1f730d58..5f3a5f43 100644
 --- a/src/fast/backends/deko3d_builtin_ready_inputs.cmake
 +++ b/src/fast/backends/deko3d_builtin_ready_inputs.cmake
 @@ -1,10 +1,10 @@
@@ -197,18 +198,18 @@ index 1f730d58..33af0a33 100644
  set(prepared_shader_inputs
 -    "${CMAKE_CURRENT_SOURCE_DIR}/fast/backends/gfx_deko3d.cpp|800e81527d71e1d84963fe75ef8ac323e690aced3cc2ff762b2388bdc7ef9946"
 -    "${INCLUDE_DIR}/fast/interpreter.h|3d822413b4139ae7fa46a7e879fe7e824d1a04e3fe14662a90e6b43220a155ba"
-+    "${CMAKE_CURRENT_SOURCE_DIR}/fast/backends/gfx_deko3d.cpp|ca08b176eb16c4983588d56609099c66c23ef863366df3ef38e29b1f32b0db31"
++    "${CMAKE_CURRENT_SOURCE_DIR}/fast/backends/gfx_deko3d.cpp|e97af6cf1f951cc7e991c3210b71b66cf947689fef6c06c21b5c705794ba3745"
 +    "${INCLUDE_DIR}/fast/interpreter.h|4a963dddc150770935fd7d432a002e9921401d307b1eb54289fcb5135e26ef22"
      "${INCLUDE_DIR}/fast/backends/gfx_rendering_api.h|79fe88f1cc935c0efe6da9f1e963bca86de41a267b6503170f186607eba8175e"
 -    "${CMAKE_CURRENT_SOURCE_DIR}/fast/interpreter.cpp|9dfb37c1cc1708fd793fd655eec6319526e84e5767ba389f084b91862de9621e"
 -    "${CMAKE_CURRENT_SOURCE_DIR}/fast/backends/deko3d_builtin_ready_data.inc|cd375b071ca62991645c86380a5e0db46c700474b4fe92b73cb7f4208e32aa7f"
-+    "${CMAKE_CURRENT_SOURCE_DIR}/fast/interpreter.cpp|46451ba51186ae76c519871d4479634c07bd3e75b32c5fede51d6f678b73cea8"
++    "${CMAKE_CURRENT_SOURCE_DIR}/fast/interpreter.cpp|855325b38e56a55f526b51c0a0ac8c169880858bea31bf12f35d60e369ac4ad4"
 +    "${CMAKE_CURRENT_SOURCE_DIR}/fast/backends/deko3d_builtin_ready_data.inc|278c2a05c9c18124cd91d1d402434efcf479d8f6eb6491c10f2e7e9a5a03bf16"
      "${DK_SHADER_INC}|d10abe1469639d146ff9684d52537cde9f1d949686dea2a5169485c77b34e977"
      "${prepared_prism_source}/.clang-format|241a0281b0fd4cff0a0ee16d8d141031fef0c4797c38e96ecd1cf34ad3c28d3a"
      "${prepared_prism_source}/.clang-tidy|0d418c36907e3f22c7f1b6fb730063541304d20b97fc72bad621e8ab14daa3de"
 diff --git a/src/fast/backends/gfx_deko3d.cpp b/src/fast/backends/gfx_deko3d.cpp
-index a4fe94d1..07b2ef2b 100644
+index a4fe94d1..edcd4167 100644
 --- a/src/fast/backends/gfx_deko3d.cpp
 +++ b/src/fast/backends/gfx_deko3d.cpp
 @@ -43,6 +43,7 @@
@@ -219,7 +220,26 @@ index a4fe94d1..07b2ef2b 100644
  #include "ship/resource/factory/ShaderFactory.h"
  #include "ship/resource/type/Shader.h"
  #include "ship/port/switch/SwitchImpl.h"
-@@ -1210,6 +1211,20 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -345,7 +346,7 @@ struct ImageHeap {
+     DkDevice dev = nullptr;
+     std::vector<Block> blocks;
+
+-    ImageAlloc Alloc(uint32_t size, uint32_t align) {
++    ImageAlloc Alloc(uint32_t size, uint32_t align, bool allowGrowth = true) {
+         size = AlignUp(size, align);
+         for (int32_t bi = 0; bi < (int32_t)blocks.size(); bi++) {
+             auto& fl = blocks[bi].freeList;
+@@ -368,6 +369,9 @@ struct ImageHeap {
+                 }
+             }
+         }
++        if (!allowGrowth) {
++            return {};
++        }
+         uint32_t blockSize = std::max(kImageHeapBlockSize, AlignUp(size, DK_MEMBLOCK_ALIGNMENT));
+         DkMemBlockMaker m;
+         dkMemBlockMakerDefaults(&m, dev, blockSize);
+@@ -1210,6 +1214,25 @@ struct GfxRenderingAPIDeko3d::Impl {
      std::vector<PendingUpload> pendingUploads;
 
      ImageHeap images;
@@ -229,6 +249,10 @@ index a4fe94d1..07b2ef2b 100644
 +        std::shared_ptr<Texture> resource;
 +        ImageAlloc mem;
 +        DkImage image{};
++        DkImageLayout layout{};
++        uint32_t allocationBytes = 0;
++        uint32_t queuedFrame = 0;
++        bool expires = false;
 +        uint32_t level = 0;
 +        uint32_t row = 0;
 +        size_t mipOffset = 0;
@@ -236,19 +260,22 @@ index a4fe94d1..07b2ef2b 100644
 +        uint64_t mappingRevision = 0;
 +        bool visible = false;
 +    };
-+    std::optional<PreparedTextureUpload> preparedTexture;
++    // The startup set is bounded independently of the normal texture cache.
++    std::array<std::optional<PreparedTextureUpload>, 3> preparedTextures;
      struct PreparedVertexPacket {
          std::shared_ptr<const std::vector<float>> payload;
          std::vector<uint8_t> boundaries;
-@@ -1488,6 +1503,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1488,6 +1511,9 @@ struct GfxRenderingAPIDeko3d::Impl {
              dkMemBlockDestroy(block.mem);
          }
          preparedVertexPackets.clear();
-+        preparedTexture.reset();
++        for (auto& upload : preparedTextures) {
++            upload.reset();
++        }
          codeHeap.Destroy();
          descMem.Destroy();
          readback.Destroy();
-@@ -1708,6 +1724,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1708,6 +1734,7 @@ struct GfxRenderingAPIDeko3d::Impl {
          if (!Recording()) {
              return;
          }
@@ -256,25 +283,29 @@ index a4fe94d1..07b2ef2b 100644
          CheckQueue("submit");
          DKTRACE("submit + present");
          DkCmdList list = dkCmdBufFinishList(cmdbuf);
-@@ -1962,6 +1979,90 @@ struct GfxRenderingAPIDeko3d::Impl {
+@@ -1962,6 +1989,90 @@ struct GfxRenderingAPIDeko3d::Impl {
          }
      }
 
 +    void AdvancePreparedTexture() {
-+        if (!preparedTexture) {
-+            return;
++        uint32_t remaining = 1024 * 1024;
++        for (auto& entry : preparedTextures) {
++            if (!entry || remaining == 0 || entry->level == entry->resource->PreparedMipLevels) {
++                continue;
++            }
++            const auto& resource = *entry->resource;
++            const bool padded = uint64_t{resource.PreparedWidth} * resource.PreparedHeight * 4 >
++                                resource.ImageDataSize;
++            remaining -= RecordPreparedTexture(*entry, padded ? remaining : std::min(remaining, 128u * 1024));
 +        }
-+        auto& upload = *preparedTexture;
-+        const Texture& resource = *upload.resource;
-+        if (upload.level == resource.PreparedMipLevels) {
-+            return;
-+        }
++    }
 +
++    uint32_t RecordPreparedTexture(PreparedTextureUpload& upload, uint32_t byteBudget) {
++        const Texture& resource = *upload.resource;
 +        constexpr uint32_t alignment = 256;
-+        const uint32_t byteBudget = resource.PreparedHeight == resource.Height ? 128 * 1024 : 1024 * 1024;
 +        uint32_t budget = byteBudget;
 +        while (upload.level < resource.PreparedMipLevels) {
-+            const uint32_t w = std::max(1u, uint32_t(resource.Width) >> upload.level);
++            const uint32_t w = std::max(1u, resource.PreparedWidth >> upload.level);
 +            const uint32_t h = std::max(1u, resource.PreparedHeight >> upload.level);
 +            const uint32_t stride = w * 4;
 +            const uint32_t aligned = AlignUp(cur->upload.offset, alignment);
@@ -285,17 +316,12 @@ index a4fe94d1..07b2ef2b 100644
 +            }
 +
 +            if (!upload.mem.Valid()) {
-+                DkImageLayoutMaker maker;
-+                dkImageLayoutMakerDefaults(&maker, device);
-+                maker.format = DkImageFormat_RGBA8_Unorm;
-+                maker.dimensions[0] = resource.Width;
-+                maker.dimensions[1] = resource.PreparedHeight;
-+                maker.mipLevels = resource.PreparedMipLevels;
-+                ImageTileSizeFix(maker, resource.PreparedHeight);
-+                DkImageLayout layout;
-+                dkImageLayoutInitialize(&layout, &maker);
-+                upload.mem = images.Alloc((uint32_t)dkImageLayoutGetSize(&layout), dkImageLayoutGetAlignment(&layout));
-+                dkImageInitialize(&upload.image, &layout, images.Mem(upload.mem), upload.mem.offset);
++                upload.mem = images.Alloc(upload.allocationBytes, dkImageLayoutGetAlignment(&upload.layout),
++                                          !upload.expires);
++                if (!upload.mem.Valid()) {
++                    break;
++                }
++                dkImageInitialize(&upload.image, &upload.layout, images.Mem(upload.mem), upload.mem.offset);
 +            }
 +
 +            const uint32_t bytes = rows * stride;
@@ -338,62 +364,109 @@ index a4fe94d1..07b2ef2b 100644
 +        if (budget != byteBudget) {
 +            ++upload.recordingFrames;
 +            if (upload.level == resource.PreparedMipLevels) {
-+                SPDLOG_INFO("deko3d prepared texture transfer completed after {} recording frames",
-+                            upload.recordingFrames);
++                SPDLOG_INFO("deko3d prepared texture transfer completed after {} recording frames ({})",
++                            upload.recordingFrames, upload.resource->GetInitData()->Path);
 +            }
 +        }
++        return byteBudget - budget;
 +    }
 +
      void UploadTexture(const uint8_t* rgba, uint32_t w, uint32_t h, uint32_t level = 0,
                         uint32_t totalLevels = 1, bool autoMipmap = false) {
          if (w == 0 || h == 0 || w > kMaxTextureSize || h > kMaxTextureSize || totalLevels == 0 ||
-@@ -3237,6 +3338,72 @@ void GfxRenderingAPIDeko3d::UploadTextureMip(const uint8_t* rgba32Buf, uint32_t
+@@ -3237,6 +3348,119 @@ void GfxRenderingAPIDeko3d::UploadTextureMip(const uint8_t* rgba32Buf, uint32_t
      mImpl->UploadTexture(rgba32Buf, width, height, level, totalLevels, mNextTextureAutoMipmap);
  }
 
-+bool GfxRenderingAPIDeko3d::QueuePreparedTexture(std::shared_ptr<Texture> resource) {
-+    if (mImpl->preparedTexture || !resource || resource->PreparedMipLevels <= 1) {
++bool GfxRenderingAPIDeko3d::QueuePreparedTexture(std::shared_ptr<Texture> resource, bool expires) {
++    if (!resource || resource->PreparedMipLevels <= 1 || resource->PreparedWidth > 2048 ||
++        resource->PreparedHeight > 2048) {
 +        return false;
 +    }
-+    mImpl->preparedTexture.emplace();
-+    auto& upload = *mImpl->preparedTexture;
++    auto& pending = mImpl->preparedTextures;
++    if (std::any_of(pending.begin(), pending.end(), [&](const auto& entry) {
++            return entry && entry->resource.get() == resource.get();
++        })) {
++        return false;
++    }
++    auto available = std::find_if(pending.begin(), pending.end(), [](const auto& entry) { return !entry; });
++    if (available == pending.end()) {
++        return false;
++    }
++    DkImageLayoutMaker maker;
++    dkImageLayoutMakerDefaults(&maker, mImpl->device);
++    maker.format = DkImageFormat_RGBA8_Unorm;
++    maker.dimensions[0] = resource->PreparedWidth;
++    maker.dimensions[1] = resource->PreparedHeight;
++    maker.mipLevels = resource->PreparedMipLevels;
++    ImageTileSizeFix(maker, resource->PreparedHeight);
++    DkImageLayout layout;
++    dkImageLayoutInitialize(&layout, &maker);
++    const uint32_t bytes = AlignUp(static_cast<uint32_t>(dkImageLayoutGetSize(&layout)),
++                                   dkImageLayoutGetAlignment(&layout));
++    uint32_t total = bytes;
++    for (const auto& entry : pending) {
++        if (entry) {
++            total += entry->allocationBytes;
++        }
++    }
++    constexpr uint32_t maxPreparedAllocationBytes = 14u * 1024 * 1024;
++    if (expires && total > maxPreparedAllocationBytes) {
++        return false;
++    }
++    auto& upload = available->emplace();
++    upload.layout = layout;
++    upload.allocationBytes = bytes;
++    upload.queuedFrame = mImpl->frameIndex;
++    upload.expires = expires;
 +    upload.resource = std::move(resource);
 +    upload.mappingRevision = mImpl->resourceManager->GetArchiveManager()->GetMappingRevision();
 +    return true;
 +}
 +
 +void GfxRenderingAPIDeko3d::BeginPreparedTextureGroup() {
-+    if (auto& upload = mImpl->preparedTexture) {
-+        if (!mImpl->resourceManager->IsAltAssetsEnabled() ||
-+            upload->mappingRevision != mImpl->resourceManager->GetArchiveManager()->GetMappingRevision()) {
-+            CancelPreparedTextures();
-+            return;
++    auto& backend = *mImpl;
++    const bool alternateAssets = backend.resourceManager->IsAltAssetsEnabled();
++    const auto revision = backend.resourceManager->GetArchiveManager()->GetMappingRevision();
++    for (auto& upload : backend.preparedTextures) {
++        if (!upload) {
++            continue;
++        }
++        const bool expired = upload->expires && backend.frameIndex - upload->queuedFrame >= 1200;
++        if (!alternateAssets || revision != upload->mappingRevision || expired) {
++            backend.DeferFree({upload->mem, 0});
++            upload.reset();
++            continue;
 +        }
 +        upload->visible = upload->level == upload->resource->PreparedMipLevels;
 +    }
 +}
 +
 +void GfxRenderingAPIDeko3d::CancelPreparedTextures() {
-+    if (auto& upload = mImpl->preparedTexture) {
-+        SPDLOG_INFO("deko3d prepared texture retired after {} recording frames", upload->recordingFrames);
-+        mImpl->DeferFree({upload->mem, 0});
-+        upload.reset();
++    for (auto& upload : mImpl->preparedTextures) {
++        if (upload) {
++            mImpl->DeferFree({upload->mem, 0});
++            upload.reset();
++        }
 +    }
 +}
 +
 +bool GfxRenderingAPIDeko3d::UsePreparedTexture(const Texture& resource) {
 +    auto& backend = *mImpl;
-+    auto& upload = backend.preparedTexture;
-+    if (!upload || upload->resource.get() != &resource) {
++    auto request = std::find_if(backend.preparedTextures.begin(), backend.preparedTextures.end(),
++                                [&](const auto& entry) { return entry && entry->resource.get() == &resource; });
++    if (request == backend.preparedTextures.end()) {
 +        return false;
 +    }
++    auto& upload = *request;
 +    const uint32_t id = backend.curTexIds[backend.curTile];
 +    if (!upload->visible || !backend.Recording() || id == 0 || id >= backend.textures.size()) {
 +        // The exact synchronous request arrived before prediction paid off.
 +        // Return the speculative memory to fence retirement and preserve HD.
-+        SPDLOG_INFO("deko3d prepared texture reached draw before publication (level {}/{})",
-+                    upload->level, resource.PreparedMipLevels);
-+        CancelPreparedTextures();
++        SPDLOG_INFO("deko3d prepared texture reached draw before publication (level {}/{}, {})",
++                    upload->level, resource.PreparedMipLevels, upload->resource->GetInitData()->Path);
++        backend.DeferFree({upload->mem, 0});
++        upload.reset();
 +        return false;
 +    }
 +    TextureDk& texture = backend.textures[id];
@@ -404,7 +477,7 @@ index a4fe94d1..07b2ef2b 100644
 +    texture.mem = upload->mem;
 +    texture.image = upload->image;
 +    texture.hasImage = true;
-+    texture.width = resource.Width;
++    texture.width = resource.PreparedWidth;
 +    texture.height = resource.PreparedHeight;
 +    texture.mipLevels = (uint8_t)resource.PreparedMipLevels;
 +    texture.autoMipmap = true;
@@ -412,7 +485,8 @@ index a4fe94d1..07b2ef2b 100644
 +    backend.WriteImageDescriptor(id, texture.image);
 +    backend.RequestFullBarrier();
 +    backend.texturesDirty = true;
-+    SPDLOG_INFO("deko3d prepared texture adopted after {} recording frames", upload->recordingFrames);
++    SPDLOG_INFO("deko3d prepared texture adopted after {} recording frames ({})",
++                upload->recordingFrames, upload->resource->GetInitData()->Path);
 +    upload.reset();
 +    return true;
 +}
@@ -421,7 +495,7 @@ index a4fe94d1..07b2ef2b 100644
      mImpl->SetSamplerParameters(sampler, linear_filter, cms, cmt);
  }
 diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
-index a43118d0..9ac06826 100644
+index a43118d0..4c8357fe 100644
 --- a/src/fast/interpreter.cpp
 +++ b/src/fast/interpreter.cpp
 @@ -1023,6 +1023,11 @@ uint32_t Interpreter::AcquirePaletteTexture() {
@@ -454,7 +528,7 @@ index a43118d0..9ac06826 100644
          return;
      }
 
-@@ -1881,6 +1886,20 @@ void Interpreter::ImportTextureRaw(int tile, bool importReplacement) {
+@@ -1881,10 +1886,37 @@ void Interpreter::ImportTextureRaw(int tile, bool importReplacement) {
 
      // Get the resource's true image size
      uint32_t resourceImageSizeBytes = resource->ImageDataSize;
@@ -462,7 +536,7 @@ index a43118d0..9ac06826 100644
 +    // The prepared variant is a contiguous copy followed by zeroes. Only
 +    // substitute it when the live import would generate that exact layout.
 +    const bool usePreparedPadding = !importReplacement && !mImportIndexed && mCurrentMipExtraLevels == 0 &&
-+        resource->PreparedHeight > height && addr == resource->ImageData &&
++        resource->PreparedWidth == width && resource->PreparedHeight > height && addr == resource->ImageData &&
 +        resultNewLineSize == uint32_t(width) * 4 && resultNewHeight == resource->PreparedHeight &&
 +        numLoadedBytes == resultNewLineSize * resultNewHeight &&
 +        mConsoleVariable->GetInteger("gMipDebug", 0) == 0;
@@ -475,7 +549,24 @@ index a43118d0..9ac06826 100644
      uint32_t safeFullImageLineSizeBytes = fullImageLineSizeBytes;
      uint32_t safeLineSizeBytes = line_size_bytes;
      uint32_t safeLoadedBytes = numLoadedBytes;
-@@ -1904,7 +1923,13 @@ void Interpreter::ImportTextureRaw(int tile, bool importReplacement) {
+
++#ifdef GHOSTSHIP_SWITCH_DEKO3D
++    // Equal per-row source and destination strides make the stock copy one
++    // contiguous byte range. Its logical dimensions come from the live tile.
++    // Keep the stock scratch-buffer path for subregions and padded loads.
++    if (!importReplacement && !mImportIndexed && mCurrentMipExtraLevels == 0 && addr == resource->ImageData &&
++        resource->PreparedWidth != width && resource->PreparedWidth * 4 == resultNewLineSize &&
++        resource->PreparedHeight == resultNewHeight && numLoadedBytes == resourceImageSizeBytes &&
++        numLoadedBytes == resultNewLineSize * resultNewHeight && line_size_bytes != 0 &&
++        line_size_bytes == fullImageLineSizeBytes && numLoadedBytes % line_size_bytes == 0) {
++        UploadBaseTexture(addr, resultNewLineSize / 4, resultNewHeight, resource.get());
++        return;
++    }
++#endif
+     // Sometimes the texture load commands will specify a size larger than the authentic texture
+     // Normally the OOB info is read as garbage, but will cause a crash on some platforms
+     // Restrict the bytes to a safe amount
+@@ -1904,7 +1936,13 @@ void Interpreter::ImportTextureRaw(int tile, bool importReplacement) {
          memset(mTexUploadBuffer + resourceImageSizeBytes, 0, numLoadedBytes - resourceImageSizeBytes);
      }
 
@@ -490,7 +581,7 @@ index a43118d0..9ac06826 100644
  }
 
  const RDP::TmemLoadEntry* Interpreter::FindTmemLoad(uint16_t tmemWord) const {
-@@ -2265,7 +2290,8 @@ void Interpreter::BoxDownsampleRgba32(const uint8_t* src, uint32_t srcW, uint32_
+@@ -2265,7 +2303,8 @@ void Interpreter::BoxDownsampleRgba32(const uint8_t* src, uint32_t srcW, uint32_
      }
  }
 
@@ -500,13 +591,13 @@ index a43118d0..9ac06826 100644
      if (mCurrentMipExtraLevels > 0) {
          mRapi->UploadTextureMip(rgba32Buf, width, height, 0, mCurrentMipExtraLevels + 1u);
          return;
-@@ -2292,15 +2318,40 @@ void Interpreter::UploadBaseTexture(const uint8_t* rgba32Buf, uint32_t width, ui
+@@ -2292,15 +2331,40 @@ void Interpreter::UploadBaseTexture(const uint8_t* rgba32Buf, uint32_t width, ui
          return;
      }
 
 +    const bool mipDebug = mConsoleVariable->GetInteger("gMipDebug", 0) != 0;
 +#ifdef GHOSTSHIP_SWITCH_DEKO3D
-+    const bool exactPrepared = !mipDebug && resource != nullptr && resource->Width == width &&
++    const bool exactPrepared = !mipDebug && resource != nullptr && resource->PreparedWidth == width &&
 +        resource->PreparedHeight == height && resource->PreparedMipLevels == totalLevels &&
 +        (resource->ImageData == rgba32Buf || (rgba32Buf == mTexUploadBuffer && height > resource->Height));
 +    if (exactPrepared && resource->ImageData == rgba32Buf && strcmp(mRapi->GetName(), "deko3d") == 0 &&
@@ -542,7 +633,7 @@ index a43118d0..9ac06826 100644
      static const uint8_t kMipDebugColors[][3] = {
          { 255, 0, 0 },   { 0, 255, 0 },   { 0, 128, 255 }, { 255, 255, 0 },
          { 255, 0, 255 }, { 0, 255, 255 }, { 255, 255, 255 },
-@@ -9250,9 +9301,10 @@ void Interpreter::ReportSpike(double sinceLastRunMs, double renderMs) {
+@@ -9250,9 +9314,10 @@ void Interpreter::ReportSpike(double sinceLastRunMs, double renderMs) {
      constexpr double kSpikeMs = 50.0;
      if (sinceLastRunMs > kSpikeMs || renderMs > kSpikeMs) {
          SPDLOG_WARN("Frame spike: {:.1f} ms since last frame, {:.1f} ms drawing; {} shader compile(s) {:.1f} ms, {} "
@@ -556,7 +647,7 @@ index a43118d0..9ac06826 100644
  #ifdef GHOSTSHIP_SWITCH_TRACE
  #ifdef GHOSTSHIP_SWITCH_DEKO3D
 diff --git a/src/fast/resource/factory/TextureFactory.cpp b/src/fast/resource/factory/TextureFactory.cpp
-index 05887ea3..24741a46 100644
+index 05887ea3..ac3f3696 100644
 --- a/src/fast/resource/factory/TextureFactory.cpp
 +++ b/src/fast/resource/factory/TextureFactory.cpp
 @@ -2,6 +2,10 @@
@@ -570,7 +661,7 @@ index 05887ea3..24741a46 100644
  namespace Fast {
 
  std::shared_ptr<Ship::IResource>
-@@ -33,16 +37,67 @@ ResourceFactoryBinaryTextureV1::ReadResource(std::shared_ptr<Ship::File> file,
+@@ -33,16 +37,80 @@ ResourceFactoryBinaryTextureV1::ReadResource(std::shared_ptr<Ship::File> file,
 
      auto texture = std::make_shared<Texture>(initData);
      auto reader = std::get<std::shared_ptr<Ship::BinaryReader>>(file->Reader);
@@ -604,12 +695,16 @@ index 05887ea3..24741a46 100644
 +    // optional trailer owns no storage apart from the immutable file buffer.
 +    constexpr char signature[] = "GSHDMIP1";
 +    constexpr char paddedSignature[] = "GSHDMIP2";
++    constexpr char reshapedSignature[] = "GSHDMIP3";
 +    constexpr size_t signatureSize = sizeof(signature) - 1;
 +    const size_t trailerSize = file->Buffer->size() - baseOffset - texture->ImageDataSize;
 +    const uint8_t* trailer = texture->ImageData + texture->ImageDataSize;
 +    const bool padded = trailerSize >= signatureSize &&
 +                        std::memcmp(trailer, paddedSignature, signatureSize) == 0;
-+    if (trailerSize >= signatureSize && (padded || std::memcmp(trailer, signature, signatureSize) == 0) &&
++    const bool reshaped = trailerSize >= signatureSize + 4 &&
++                          std::memcmp(trailer, reshapedSignature, signatureSize) == 0;
++    if (trailerSize >= signatureSize &&
++        (padded || reshaped || std::memcmp(trailer, signature, signatureSize) == 0) &&
 +        initData->Path.starts_with("alt/") &&
 +        (texture->Flags & (TEX_FLAG_LOAD_AS_IMG | TEX_FLAG_LOAD_AS_RAW)) != 0 &&
 +        texture->Type >= TextureType::RGBA32bpp && texture->Type <= TextureType::GrayscaleAlpha16bpp &&
@@ -622,18 +717,27 @@ index 05887ea3..24741a46 100644
 +        (!padded || (initData->Path == "alt/actors/star/star_surface" &&
 +                    texture->Type == TextureType::RGBA16bpp && texture->Flags == TEX_FLAG_LOAD_AS_RAW &&
 +                    width == 1024 && height == 1024 && texture->HByteScale == 64 && texture->VPixelScale == 32))) {
-+        size_t expectedSize = signatureSize;
++        const uint32_t preparedWidth = reshaped ? uint32_t(trailer[8]) | (uint32_t(trailer[9]) << 8) : width;
++        const uint32_t preparedHeight = reshaped ? uint32_t(trailer[10]) | (uint32_t(trailer[11]) << 8)
++                                                 : (padded ? height * 2 : height);
++        if (reshaped && (preparedWidth <= 1 || preparedHeight <= 1 || preparedWidth > 2048 ||
++                         preparedHeight > 2048 || (preparedWidth == width && preparedHeight == height) ||
++                         preparedWidth * preparedHeight != width * height)) {
++            return texture;
++        }
++        const size_t prefixSize = signatureSize + (reshaped ? 4 : 0);
++        size_t expectedSize = prefixSize;
 +        uint32_t levels = 1;
-+        const uint32_t preparedHeight = padded ? height * 2 : height;
-+        for (uint32_t w = width, h = preparedHeight; (std::max(w, h) >> 1) >= 16;) {
++        for (uint32_t w = preparedWidth, h = preparedHeight; (std::max(w, h) >> 1) >= 16;) {
 +            w = std::max(1u, w >> 1);
 +            h = std::max(1u, h >> 1);
 +            expectedSize += size_t(w) * h * 4;
 +            ++levels;
 +        }
 +        if (levels > 1 && expectedSize == trailerSize) {
-+            texture->PreparedMipData = trailer + signatureSize;
++            texture->PreparedMipData = trailer + prefixSize;
 +            texture->PreparedMipLevels = levels;
++            texture->PreparedWidth = preparedWidth;
 +            texture->PreparedHeight = preparedHeight;
 +        }
 +    }
