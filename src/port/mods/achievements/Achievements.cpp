@@ -379,37 +379,39 @@ void Achievements_Init() {
                 return newMainCourseStar && gCurrCourseNum >= minCourse && gCurrCourseNum <= maxCourse ? 1 : 0;
             };
 
+            const int32_t firstFloorStars = Achievement_CountCourseStars(slot, COURSE_BOB, COURSE_BBH);
+            const int32_t basementStars = Achievement_CountCourseStars(slot, COURSE_HMC, COURSE_DDD);
+            const int32_t secondFloorStars = Achievement_CountCourseStars(slot, COURSE_SL, COURSE_RR);
+
             // BOB, WF, JRB, CCM, BBH
-            if (Achievement_CountCourseStars(slot, COURSE_BOB, COURSE_BBH) + newStarIn(COURSE_BOB, COURSE_BBH) >= 35) {
+            if (firstFloorStars + newStarIn(COURSE_BOB, COURSE_BBH) >= 35) {
                 Achievement_Progress("GetAllStarsInFloor1");
             }
 
             // HMC, LLL, SSL, DDD
-            if (Achievement_CountCourseStars(slot, COURSE_HMC, COURSE_DDD) + newStarIn(COURSE_HMC, COURSE_DDD) >= 28) {
+            if (basementStars + newStarIn(COURSE_HMC, COURSE_DDD) >= 28) {
                 Achievement_Progress("GetAllStarsInBasement");
             }
 
             // SL, WDW, TTM, THI, TTC, RR
-            if (Achievement_CountCourseStars(slot, COURSE_SL, COURSE_RR) + newStarIn(COURSE_SL, COURSE_RR) >= 42) {
+            if (secondFloorStars + newStarIn(COURSE_SL, COURSE_RR) >= 42) {
                 Achievement_Progress("GetAllStarsInFloor2");
             }
 
-            if (Achievement_CountCourseStars(slot, COURSE_BOB, COURSE_RR) + newStarIn(COURSE_BOB, COURSE_RR) >= 105) {
+            const int32_t mainStars = firstFloorStars + basementStars + secondFloorStars;
+            if (mainStars + newStarIn(COURSE_BOB, COURSE_RR) >= 105) {
                 Achievement_Progress("GetAllCourseStars");
             }
 
             // Castle stars live in the secret course slots plus the toad/MIPS file flags,
             // which is exactly what the bonus-stage range of the total helper adds up.
-            if (save_file_get_total_star_count(slot, COURSE_NUM_TO_INDEX(COURSE_BONUS_STAGES),
-                                               COURSE_NUM_TO_INDEX(COURSE_MAX)) +
-                    (newCastleStar ? 1 : 0) >=
-                15) {
+            const int32_t castleStars = save_file_get_total_star_count(slot, COURSE_NUM_TO_INDEX(COURSE_BONUS_STAGES),
+                                                                      COURSE_NUM_TO_INDEX(COURSE_MAX));
+            if (castleStars + newCastleStar >= 15) {
                 Achievement_Progress("GetAllCastleStars");
             }
 
-            if (save_file_get_total_star_count(slot, COURSE_NUM_TO_INDEX(COURSE_MIN), COURSE_NUM_TO_INDEX(COURSE_MAX)) +
-                    (newStar ? 1 : 0) >=
-                120) {
+            if (mainStars + castleStars + newStar >= 120) {
                 Achievement_Progress("Get120Stars");
             }
 

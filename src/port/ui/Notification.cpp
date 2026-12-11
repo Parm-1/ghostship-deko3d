@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <map>
+#include <utility>
 
 #include <libultraship/libultraship.h>
 #include "fast/Fast3dGui.h"
@@ -18,6 +19,68 @@ namespace Notification {
 static uint32_t nextId = 0;
 static std::vector<Options> notifications = {};
 static std::map<uint32_t, float> notificationHeights = {}; // Cache actual heights by notification ID
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+static float DrawAchievementToast(const Options& notification, ImVec2 corner, int position, ImGuiViewport* viewport) {
+    constexpr float width = 380.0f;
+    constexpr float padX = 16.0f;
+    constexpr float padY = 12.0f;
+    constexpr float iconSize = 54.0f;
+    constexpr float iconGap = 12.0f;
+    constexpr float lineGap = 4.0f;
+    constexpr float rounding = 10.0f;
+
+    ImFont* font = ImGui::GetFont();
+    const float fontSize = ImGui::GetFontSize();
+    const auto& fonts = ImGui::GetIO().Fonts->Fonts;
+    ImFont* titleFont = fonts.Size > 1 ? fonts[1] : font;
+    const float titleSize = fontSize * titleFont->FontSize / font->FontSize;
+    const bool hasIcon = notification.itemIcon != nullptr;
+    const float textInset = padX + (hasIcon ? iconSize + iconGap : 0.0f);
+    const float wrap = width - textInset - padX;
+    const float titleHeight = notification.prefix.empty() ? 0.0f : titleSize + 2.0f * lineGap;
+    const float messageHeight = font->CalcTextSizeA(fontSize, width, wrap, notification.message.c_str()).y;
+    const float suffixHeight = notification.suffix.empty() ? 0.0f : fontSize + 2.0f * lineGap;
+    const float textHeight = titleHeight + messageHeight + suffixHeight;
+    const float height = 2.0f * padY + std::max(hasIcon ? iconSize : 0.0f, textHeight);
+    const ImVec2 origin(corner.x - ((position & 1) ? width : 0.0f),
+                        corner.y - ((position & 2) ? height : 0.0f));
+    const ImVec2 end(origin.x + width, origin.y + height);
+    const float alpha = std::clamp((notification.remainingTime - 1.0f) / 3.0f, 0.0f, 1.0f);
+    const auto color = [alpha](ImVec4 value) {
+        value.w *= alpha;
+        return ImGui::ColorConvertFloat4ToU32(value);
+    };
+
+    // Submit the toast as overlay geometry without creating a retained ImGui window per unlock.
+    ImDrawList* drawList = ImGui::GetForegroundDrawList(viewport);
+    drawList->AddRectFilled(origin, end, color(ImVec4(0.08f, 0.08f, 0.12f, 0.95f)), rounding);
+    drawList->AddRect(origin, end, color(ImVec4(1.0f, 0.85f, 0.0f, 1.0f)), rounding, 0, 2.0f);
+    if (hasIcon) {
+        const auto gui = std::static_pointer_cast<Fast::Fast3dGui>(ShipCompat::GetWindow()->GetGui());
+        if (const auto icon = gui->GetTextureByName(notification.itemIcon)) {
+            const ImVec2 iconPos(origin.x + padX, origin.y + padY + std::max(0.0f, (textHeight - iconSize) * 0.5f));
+            drawList->AddImage(icon, iconPos, ImVec2(iconPos.x + iconSize, iconPos.y + iconSize),
+                               ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), color(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)));
+        }
+    }
+
+    const ImVec2 titlePos(origin.x + textInset, origin.y + padY);
+    drawList->PushClipRect(origin, end, true);
+    if (!notification.prefix.empty()) {
+        drawList->AddText(titleFont, titleSize, titlePos, color(notification.prefixColor), notification.prefix.c_str());
+    }
+    const ImVec2 messagePos(titlePos.x, titlePos.y + titleHeight);
+    drawList->AddText(font, fontSize, messagePos, color(notification.messageColor),
+                      notification.message.c_str(), nullptr, wrap);
+    if (!notification.suffix.empty()) {
+        const ImVec2 suffixPos(messagePos.x, messagePos.y + messageHeight + 2.0f * lineGap);
+        drawList->AddText(font, fontSize, suffixPos, color(notification.suffixColor), notification.suffix.c_str());
+    }
+    drawList->PopClipRect();
+    return height;
+}
+#endif
 
 void Window::Draw() {
     auto vp = ImGui::GetMainViewport();
@@ -50,6 +113,14 @@ void Window::Draw() {
     // downward for the top corners and upward for the bottom ones.
     const bool stackDownward = position == 0 || position == 1;
     const int count = static_cast<int>(notifications.size());
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+    bool useOverlay = false;
+    if (count != 0) {
+        const auto menu = ShipCompat::GetWindow()->GetGui()->GetMenu();
+        useOverlay = (!menu || !menu->IsVisible()) &&
+                     !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    }
+#endif
     float previousHeight = 0.0f;
 
     for (int n = 0; n < count; ++n) {
@@ -62,6 +133,12 @@ void Window::Draw() {
             basePosition.y += stackDownward ? step : -step;
         }
 
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+        if (useOverlay && notification.isAchievement) {
+            previousHeight = DrawAchievementToast(notification, basePosition, position, vp);
+            continue;
+        }
+#endif
         if (notification.isAchievement) {
             // Enhanced layout for achievements
             DrawEnhancedNotification(notification, basePosition, position, padding, index);
@@ -333,7 +410,7 @@ void EmitAchievement(const char* iconPath, const std::string& achievementName, i
     notification.remainingTime = CVarGetFloat(CVAR_SETTING("Notifications.Duration"), 10.0f);
     notification.isAchievement = true;
 
-    notifications.push_back(notification);
+    notifications.push_back(std::move(notification));
     play_sound(SOUND_GENERAL_COIN, gGlobalSoundSource);
 }
 
