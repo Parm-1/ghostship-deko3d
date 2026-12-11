@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <ship/resource/Resource.h>
 
 struct PaintingData {
@@ -71,5 +72,8 @@ class Painting : public Ship::Resource<PaintingData> {
     size_t GetPointerSize();
 
     PaintingData mData;
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    std::string mTextureArrayPath;
+#endif
 };
 }

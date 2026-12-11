@@ -26,6 +26,21 @@ To prepare only the padded Reloaded star, add `--match 'alt/actors/star/star_sur
 For the two verified Reloaded tile reshapes, add `--reshape-reloaded-tiles`. Castle Grounds masonry uses a 512 × 64 tile and the King Bob-omb crown rim uses a 64 × 512 tile. Both imports read the original image bytes in order. The cooker preserves those bytes and stores mip levels for the live dimensions. Older archives still use the original import paths. For an isolated comparison, turn on `gDeveloperTools.ExperimentalPreparedTextureBatch` along with `ExperimentalPreparedTextures`. The additional images use spare image-heap space, share the 1 MiB per-frame budget, and expire after 1200 recording frames unless adopted first. The batch defaults off.
 
 
+## Optional castle painting texture deferral
+
+Place an empty `castle-deferred-painting-textures.on` beside the Switch executable
+to test deferral with Reloaded HD and synchronous texture loading. Restart after
+adding or removing the marker and after changing alternate assets while testing.
+The supported test configuration keeps the same archives and alternate-asset
+setting from launch through painting use.
+
+The castle still creates and resets its painting objects on the game thread.
+Recognized stock paintings resolve their ripple texture array when the mesh
+first needs it. Normal painting display lists keep their existing texture
+selection. The factory checks the exact stock painting and array bytes.
+Modified arrays, metadata redirects, HMC, and DDD retain eager loading.
+Remove the marker to restore eager loading for every painting.
+
 ## Validation
 
 - Compare the same Switch binary, archive assets, settings, and route with prepared mipmaps absent and present. Compare original image bytes and generated mip bytes, and confirm the interpreter actually consumed prepared levels. Check cold entry, warm traversal, and a route held out from tuning.
