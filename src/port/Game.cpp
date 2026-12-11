@@ -57,6 +57,7 @@ namespace {
 GfxPool sAlternateGfxPool;
 GfxPool* const sGfxPools[] = { &gGfxPools[0], &sAlternateGfxPool };
 GraphicsFrameBankState sGraphicsFrameBanks;
+int sShadowProducerBank = -1;
 InterpolationResultArena::Scratch sGraphicsFrameInterpolation[2];
 OwnedGraphicsUniforms sGraphicsFrameUniforms[2];
 OwnedSnowInterpolationSource sGraphicsFrameSnow[2];
@@ -115,14 +116,37 @@ const float* OwnedGraphicsFrameStoreGameUniform(uint8_t index, const float value
     return sGraphicsFrameUniforms[sealed->bank].Copy(index, values);
 }
 
+#if !defined(USE_GBI_TRACE)
+extern "C" void RetireOwnedShadowBank(int bank);
+extern "C" void BeginOwnedShadowScene(int bank);
+extern "C" void EndOwnedShadowScene();
+
+extern "C" void OwnedGraphicsBeginShadowScene(const GfxPool* pool) {
+    // Select only the bank currently assigned to the producer. Its previous
+    // contents have already been retired by Acquire.
+    const int bank = GraphicsBank(pool);
+    if (sShadowProducerBank == bank && bank >= 0 && UseOwnedGraphicsFrames() && !GfxDebuggerIsDebugging() && !GfxDebuggerIsDebuggingRequested()) {
+        BeginOwnedShadowScene(bank);
+    }
+}
+
+extern "C" void OwnedGraphicsEndShadowScene() {
+    EndOwnedShadowScene();
+}
+#endif
+
 extern "C" GfxPool* OwnedGraphicsFrameAcquirePool(void) {
     if (!UseOwnedGraphicsFrames()) {
         return nullptr;
     }
     const int bank = sGraphicsFrameBanks.Acquire();
+    sShadowProducerBank = bank;
     if (bank < 0) {
         std::abort();
     }
+#if !defined(USE_GBI_TRACE)
+    RetireOwnedShadowBank(bank);
+#endif
     sGraphicsFrameUniforms[bank].Reset();
     sGraphicsFrameSnow[bank].Reset();
     return sGfxPools[bank];
@@ -135,6 +159,7 @@ extern "C" void OwnedGraphicsFrameSealPool(GfxPool* pool, const u8* tail) {
     const uintptr_t start = reinterpret_cast<uintptr_t>(pool->buffer);
     const uintptr_t address = reinterpret_cast<uintptr_t>(tail);
     const size_t capacity = sizeof(pool->buffer);
+    sShadowProducerBank = -1;
     const SPTask& task = pool->spTask;
     if (address < start || address - start > capacity || reinterpret_cast<uintptr_t>(task.task.t.data_ptr) != start ||
         !sGraphicsFrameBanks.Seal(GraphicsBank(pool), task.task.t.data_size, capacity - (address - start), capacity,

@@ -52,6 +52,22 @@ index f8575be0..f4e579f7 100644
 
      ~Texture();
  };
+diff --git a/include/ship/resource/ResourceManager.h b/include/ship/resource/ResourceManager.h
+index 5c548e30..65de6712 100644
+--- a/include/ship/resource/ResourceManager.h
++++ b/include/ship/resource/ResourceManager.h
+@@ -198,6 +198,11 @@ class ResourceManager : public Component {
+                                                        Fast::TextureSplitLeg* leg = nullptr);
+     std::shared_ptr<IResource> LoadCcmTextureResource(const std::string& filePath, Fast::TextureSplitLeg* leg);
+
++    // A change invalidates prepared selections of named display lists.
++    uint64_t GetFast3dResourceEpoch() const {
++        return mResourceCacheGeneration.load(std::memory_order_acquire);
++    }
++
+     struct Fast3dMaterialOwners {
+         struct Counts {
+             uint64_t requests = 0;
 diff --git a/src/fast/backends/deko3d_builtin_ready_data.inc b/src/fast/backends/deko3d_builtin_ready_data.inc
 index d7663938..68fe2ac1 100644
 --- a/src/fast/backends/deko3d_builtin_ready_data.inc

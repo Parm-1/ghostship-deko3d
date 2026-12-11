@@ -8,6 +8,14 @@
 
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
 #include "game/shadow.h"
+#if !defined(GHOSTSHIP_SWITCH_TRACE) && !defined(USE_GBI_TRACE)
+#include "port/OwnedGraphicsFrame.h"
+#include "ship/resource/archive/ArchiveManager.h"
+#include <algorithm>
+#include <array>
+#include <vector>
+#include <cstdio>
+#endif
 #include "ship/resource/Fast3dResourceLoadScope.h"
 #endif
 
@@ -109,7 +117,123 @@ extern "C" void gSPDisplayList(Gfx* pkt, Gfx* dl) {
     EmitDisplayList<false>(pkt, dl);
 }
 
+#if !defined(GHOSTSHIP_SWITCH_TRACE) && !defined(USE_GBI_TRACE)
+namespace {
+struct ShadowSelection {
+    struct Entry {
+        Gfx* name = nullptr;
+        std::shared_ptr<Fast::DisplayList> owner;
+    };
+    std::array<Entry, 5> entries;
+    const Ship::ResourceManager* manager = nullptr;
+    const Ship::ArchiveManager* archive = nullptr;
+    uint64_t mapping = 0;
+    uint64_t epoch = 0;
+    bool alternate = false;
+};
+
+ShadowSelection sShadowSelection;
+std::array<std::vector<std::shared_ptr<Fast::DisplayList>>, 2> sBankShadowOwners;
+std::vector<std::shared_ptr<Fast::DisplayList>>* sShadowScene = nullptr;
+Ship::ResourceManager* sShadowManager = nullptr;
+} // namespace
+
+extern "C" void RetireOwnedShadowBank(int bank) {
+    sBankShadowOwners[bank].clear();
+}
+
+extern "C" void BeginOwnedShadowScene(int bank) {
+    static const bool enabled = [] {
+        if (auto* marker = std::fopen("./fast3d-shadow-grouped.on", "rb")) {
+            std::fclose(marker);
+            return true;
+        }
+        return false;
+    }();
+    if (!enabled || bank < 0 || bank >= static_cast<int>(sBankShadowOwners.size())) {
+        return;
+    }
+    const auto manager = ShipCompat::GetResourceManager();
+    const auto archive = manager->GetArchiveManager();
+    const auto mapping = archive->GetMappingRevision();
+    const auto epoch = manager->GetFast3dResourceEpoch();
+    const auto alternate = manager->IsAltAssetsEnabled();
+    auto& selection = sShadowSelection;
+    if (selection.manager != manager.get() || selection.archive != archive.get() ||
+        selection.mapping != mapping || selection.epoch != epoch || selection.alternate != alternate) {
+        selection = {};
+        selection.manager = manager.get();
+        selection.archive = archive.get();
+        selection.mapping = mapping;
+        selection.epoch = epoch;
+        selection.alternate = alternate;
+    }
+    sShadowScene = &sBankShadowOwners[bank];
+    sShadowManager = manager.get();
+}
+
+extern "C" void EndOwnedShadowScene() {
+    sShadowScene = nullptr;
+    sShadowManager = nullptr;
+}
+
+static bool EmitOwnedShadowDisplayList(Gfx* packet, Gfx* namedList) {
+    if (!sShadowScene) {
+        return false;
+    }
+    auto& selection = sShadowSelection;
+    // Worker cache publication can happen during scene construction. Every hit
+    // must still name the same cache epoch and have a clean live owner.
+    if (selection.epoch != sShadowManager->GetFast3dResourceEpoch()) {
+        selection.entries = {};
+        selection.epoch = sShadowManager->GetFast3dResourceEpoch();
+    }
+    const auto epoch = selection.epoch;
+    auto available = selection.entries.end();
+    for (auto it = selection.entries.begin(); it != selection.entries.end(); ++it) {
+        if (it->name == namedList) {
+            if (it->owner && !it->owner->IsDirty() && !it->owner->Instructions.empty() &&
+                selection.epoch == sShadowManager->GetFast3dResourceEpoch()) {
+                const auto& owner = it->owner;
+                if (std::find(sShadowScene->begin(), sShadowScene->end(), owner) == sShadowScene->end()) {
+                    sShadowScene->push_back(owner);
+                }
+                __gSPDisplayList(packet, owner->Instructions.data());
+                return true;
+            }
+            available = it;
+            break;
+        }
+        if (available == selection.entries.end() && it->name == nullptr) {
+            available = it;
+        }
+    }
+
+    const auto name = reinterpret_cast<const char*>(namedList);
+    if (!GameEngine_OTRSigCheck(name)) {
+        return false;
+    }
+    auto owner = std::dynamic_pointer_cast<Fast::DisplayList>(LoadShadowDisplayList(name));
+    if (!owner || owner->Instructions.empty()) {
+        return false;
+    }
+    if (available != selection.entries.end() && epoch == sShadowManager->GetFast3dResourceEpoch()) {
+        *available = {namedList, owner};
+    }
+    if (std::find(sShadowScene->begin(), sShadowScene->end(), owner) == sShadowScene->end()) {
+        sShadowScene->push_back(owner);
+    }
+    __gSPDisplayList(packet, owner->Instructions.data());
+    return true;
+}
+#endif
+
 extern "C" void gSPShadowDisplayList(Gfx* pkt, Gfx* dl) {
+#if !defined(GHOSTSHIP_SWITCH_TRACE) && !defined(USE_GBI_TRACE)
+    if (EmitOwnedShadowDisplayList(pkt, dl)) {
+        return;
+    }
+#endif
     EmitDisplayList<true>(pkt, dl);
 }
 
