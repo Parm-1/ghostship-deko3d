@@ -777,6 +777,7 @@ void game_request_reset(void) {
 
 void game_reboot(void) {
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    StarTexturePrefetchOnReset();
     CcmTexturePrefetchOnAreaExit();
 #endif
     sound_reset(0);

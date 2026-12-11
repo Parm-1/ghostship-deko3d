@@ -1,5 +1,5 @@
 diff --git a/include/fast/backends/gfx_deko3d.h b/include/fast/backends/gfx_deko3d.h
-index 4f552c7..f14c24c 100644
+index 4f552c75..f14c24cb 100644
 --- a/include/fast/backends/gfx_deko3d.h
 +++ b/include/fast/backends/gfx_deko3d.h
 @@ -52,6 +52,10 @@ class GfxRenderingAPIDeko3d final : public GfxRenderingAPI {
@@ -14,7 +14,7 @@ index 4f552c7..f14c24c 100644
      void SetDepthTestAndMask(bool depth_test, bool z_upd) override;
      void SetZmodeDecal(bool decal) override;
 diff --git a/include/fast/interpreter.h b/include/fast/interpreter.h
-index b1cdc41..3977f3f 100644
+index b1cdc41b..3977f3fe 100644
 --- a/include/fast/interpreter.h
 +++ b/include/fast/interpreter.h
 @@ -622,7 +622,8 @@ class Interpreter {
@@ -36,7 +36,7 @@ index b1cdc41..3977f3f 100644
          double shaderMs = 0;
          int textures = 0;
 diff --git a/include/fast/resource/type/Texture.h b/include/fast/resource/type/Texture.h
-index f8575be..f4e579f 100644
+index f8575be0..f4e579f7 100644
 --- a/include/fast/resource/type/Texture.h
 +++ b/include/fast/resource/type/Texture.h
 @@ -39,6 +39,12 @@ class Texture final : public Ship::Resource<uint8_t> {
@@ -49,17 +49,28 @@ index f8575be..f4e579f 100644
 +    uint32_t PreparedWidth = 0;
 +    uint32_t PreparedHeight = 0;
 +#endif
-
+ 
      ~Texture();
  };
 diff --git a/include/ship/resource/ResourceManager.h b/include/ship/resource/ResourceManager.h
-index 5c548e3..65de671 100644
+index 5c548e30..25fd31a6 100644
 --- a/include/ship/resource/ResourceManager.h
 +++ b/include/ship/resource/ResourceManager.h
-@@ -198,6 +198,11 @@ class ResourceManager : public Component {
+@@ -160,6 +160,10 @@ class ResourceManager : public Component {
+     void EndCcmTexturePrefetchDraw(bool complete);
+     void ExpireCcmTexturePrefetch(const char* reason);
+     void StopCcmTexturePrefetch();
++    bool StartActSelectTexturePrefetch(std::span<const RawPrefetchEntry> entries);
++    void OpenActSelectTextureDemand();
++    void CancelActSelectTexturePrefetch(const char* reason);
++    void StopActSelectTexturePrefetch();
+ #endif
+ 
+     /** @brief Returns the ArchiveManager that manages the mounted archives. */
+@@ -198,6 +202,11 @@ class ResourceManager : public Component {
                                                         Fast::TextureSplitLeg* leg = nullptr);
      std::shared_ptr<IResource> LoadCcmTextureResource(const std::string& filePath, Fast::TextureSplitLeg* leg);
-
+ 
 +    // A change invalidates prepared selections of named display lists.
 +    uint64_t GetFast3dResourceEpoch() const {
 +        return mResourceCacheGeneration.load(std::memory_order_acquire);
@@ -68,8 +79,43 @@ index 5c548e3..65de671 100644
      struct Fast3dMaterialOwners {
          struct Counts {
              uint64_t requests = 0;
+@@ -344,7 +353,8 @@ class ResourceManager : public Component {
+     std::shared_ptr<IResource> LoadResourceProcess(const ResourceIdentifier& identifier, bool loadExact = false,
+                                                    std::shared_ptr<ResourceInitData> initData = nullptr,
+                                                    Fast::TextureSplitLeg* leg = nullptr,
+-                                                   const CcmReadyTextureDraw* readyDraw = nullptr);
++                                                   const CcmReadyTextureDraw* readyDraw = nullptr,
++                                                   std::shared_ptr<File> preparedFile = nullptr);
+ 
+     /**
+      * @brief Schedules an asynchronous resource load and returns a future.
+@@ -631,7 +641,7 @@ class ResourceManager : public Component {
+     std::shared_future<std::shared_ptr<IResource>>
+     QueueResourceLoad(const ResourceIdentifier& identifier, bool loadExact, BS::priority_t priority,
+                       std::shared_ptr<ResourceInitData> initData, Fast::TextureSplitLeg* leg = nullptr,
+-                      bool joinedDraw = false);
++                      bool joinedDraw = false, std::shared_ptr<File> preparedFile = nullptr);
+     std::shared_ptr<ThreadPool> GetThreadPool();
+ #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+     // The game thread owns setup, dispatch and retirement. Resource load
+@@ -660,6 +670,15 @@ class ResourceManager : public Component {
+     void RetireCcmTexturePrefetch(const char* reason, bool keepReadyDoors);
+     void CloseCcmDoorReadiness(const char* reason);
+     void ReportCcmDoorHits();
++
++    // The draw owner alone claims ready files. The private reader owns no live
++    // archive handles and has no access to the resource cache.
++    std::unique_ptr<CcmRawTexturePrefetch> mActSelectTexturePrefetch;
++    std::shared_ptr<ArchiveManager> mActSelectArchiveManager;
++    uint64_t mActSelectArchiveRevision = 0;
++    bool mActSelectDemandOpen = false;
++    bool mActSelectCancelled = false;
++    std::shared_ptr<File> TakeActSelectTexture(const std::string& path);
+ #endif
+ };
+ } // namespace Ship
 diff --git a/src/fast/backends/deko3d_builtin_ready_data.inc b/src/fast/backends/deko3d_builtin_ready_data.inc
-index d766393..2f472d6 100644
+index d7663938..2f472d68 100644
 --- a/src/fast/backends/deko3d_builtin_ready_data.inc
 +++ b/src/fast/backends/deko3d_builtin_ready_data.inc
 @@ -1,4 +1,4 @@
@@ -270,7 +316,7 @@ index d766393..2f472d6 100644
 +    "\x07\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
 +    "\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00";
 +static_assert(sizeof(kPreparedDksh) == 87297);
-
+ 
  constexpr PreparedShaderStage kPreparedStages[] = {
      { 0x0b0dcd4e1bca4a70ULL, 0, 2560 },
 @@ -2563,6 +2747,7 @@ constexpr PreparedShaderStage kPreparedStages[] = {
@@ -287,7 +333,7 @@ index d766393..2f472d6 100644
      { 0xf9bcd0f777ea12dbULL, 79872, 1536 },
 +    { 0xfe93477c0c3e9411ULL, 81408, 3328 },
  };
-
+ 
  constexpr PreparedShaderProgram kPreparedPrograms[] = {
 -    { 0x0000000001080108ULL, 0x000001fffe000005ULL, 29, 25 },
 -    { 0x0000000001080708ULL, 0x000001fffe000001ULL, 22, 18 },
@@ -348,7 +394,7 @@ index d766393..2f472d6 100644
 +    { 0xd000d00080008000ULL, 0x000001fffe000017ULL, 7, 34 },
  };
 diff --git a/src/fast/backends/deko3d_builtin_ready_inputs.cmake b/src/fast/backends/deko3d_builtin_ready_inputs.cmake
-index 1f730d5..089a8a9 100644
+index 1f730d58..089a8a9a 100644
 --- a/src/fast/backends/deko3d_builtin_ready_inputs.cmake
 +++ b/src/fast/backends/deko3d_builtin_ready_inputs.cmake
 @@ -1,10 +1,10 @@
@@ -367,7 +413,7 @@ index 1f730d5..089a8a9 100644
      "${prepared_prism_source}/.clang-format|241a0281b0fd4cff0a0ee16d8d141031fef0c4797c38e96ecd1cf34ad3c28d3a"
      "${prepared_prism_source}/.clang-tidy|0d418c36907e3f22c7f1b6fb730063541304d20b97fc72bad621e8ab14daa3de"
 diff --git a/src/fast/backends/gfx_deko3d.cpp b/src/fast/backends/gfx_deko3d.cpp
-index a4fe94d..edcd416 100644
+index a4fe94d1..edcd4167 100644
 --- a/src/fast/backends/gfx_deko3d.cpp
 +++ b/src/fast/backends/gfx_deko3d.cpp
 @@ -43,6 +43,7 @@
@@ -381,7 +427,7 @@ index a4fe94d..edcd416 100644
 @@ -345,7 +346,7 @@ struct ImageHeap {
      DkDevice dev = nullptr;
      std::vector<Block> blocks;
-
+ 
 -    ImageAlloc Alloc(uint32_t size, uint32_t align) {
 +    ImageAlloc Alloc(uint32_t size, uint32_t align, bool allowGrowth = true) {
          size = AlignUp(size, align);
@@ -399,7 +445,7 @@ index a4fe94d..edcd416 100644
          dkMemBlockMakerDefaults(&m, dev, blockSize);
 @@ -1210,6 +1214,25 @@ struct GfxRenderingAPIDeko3d::Impl {
      std::vector<PendingUpload> pendingUploads;
-
+ 
      ImageHeap images;
 +    // A private image is never addressable by a draw. Its descriptor belongs
 +    // to the normal texture cache only after the last copy is ordered.
@@ -444,7 +490,7 @@ index a4fe94d..edcd416 100644
 @@ -1962,6 +1989,90 @@ struct GfxRenderingAPIDeko3d::Impl {
          }
      }
-
+ 
 +    void AdvancePreparedTexture() {
 +        uint32_t remaining = 1024 * 1024;
 +        for (auto& entry : preparedTextures) {
@@ -535,7 +581,7 @@ index a4fe94d..edcd416 100644
 @@ -3237,6 +3348,119 @@ void GfxRenderingAPIDeko3d::UploadTextureMip(const uint8_t* rgba32Buf, uint32_t
      mImpl->UploadTexture(rgba32Buf, width, height, level, totalLevels, mNextTextureAutoMipmap);
  }
-
+ 
 +bool GfxRenderingAPIDeko3d::QueuePreparedTexture(std::shared_ptr<Texture> resource, bool expires) {
 +    if (!resource || resource->PreparedMipLevels <= 1 || resource->PreparedWidth > 2048 ||
 +        resource->PreparedHeight > 2048) {
@@ -653,12 +699,12 @@ index a4fe94d..edcd416 100644
      mImpl->SetSamplerParameters(sampler, linear_filter, cms, cmt);
  }
 diff --git a/src/fast/interpreter.cpp b/src/fast/interpreter.cpp
-index a43118d..4c8357f 100644
+index a43118d0..4c8357fe 100644
 --- a/src/fast/interpreter.cpp
 +++ b/src/fast/interpreter.cpp
 @@ -1023,6 +1023,11 @@ uint32_t Interpreter::AcquirePaletteTexture() {
  }
-
+ 
  void Interpreter::TextureCacheClear() {
 +#ifdef GHOSTSHIP_SWITCH_DEKO3D
 +    if (strcmp(mRapi->GetName(), "deko3d") == 0) {
@@ -669,25 +715,25 @@ index a43118d..4c8357f 100644
          mTextureCache.free_texture_ids.push_back(entry.second.texture_id);
      }
 @@ -1824,7 +1829,7 @@ void Interpreter::ImportTextureImg(int tile, bool importReplacement) {
-
+ 
      uint16_t width = metadata->width;
      uint16_t height = metadata->height;
 -    UploadBaseTexture(addr, width, height);
 +    UploadBaseTexture(addr, width, height, importReplacement ? nullptr : metadata->resource.get());
  }
-
+ 
  void Interpreter::ImportTextureRaw(int tile, bool importReplacement) {
 @@ -1871,7 +1876,7 @@ void Interpreter::ImportTextureRaw(int tile, bool importReplacement) {
-
+ 
      if (resultNewLineSize == 4 * width && resultNewHeight == height) {
          // Can use the texture directly since it has the correct dimensions
 -        UploadBaseTexture(addr, width, height);
 +        UploadBaseTexture(addr, width, height, importReplacement ? nullptr : resource.get());
          return;
      }
-
+ 
 @@ -1881,10 +1886,37 @@ void Interpreter::ImportTextureRaw(int tile, bool importReplacement) {
-
+ 
      // Get the resource's true image size
      uint32_t resourceImageSizeBytes = resource->ImageDataSize;
 +#ifdef GHOSTSHIP_SWITCH_DEKO3D
@@ -707,7 +753,7 @@ index a43118d..4c8357f 100644
      uint32_t safeFullImageLineSizeBytes = fullImageLineSizeBytes;
      uint32_t safeLineSizeBytes = line_size_bytes;
      uint32_t safeLoadedBytes = numLoadedBytes;
-
+ 
 +#ifdef GHOSTSHIP_SWITCH_DEKO3D
 +    // Equal per-row source and destination strides make the stock copy one
 +    // contiguous byte range. Its logical dimensions come from the live tile.
@@ -727,7 +773,7 @@ index a43118d..4c8357f 100644
 @@ -1904,7 +1936,13 @@ void Interpreter::ImportTextureRaw(int tile, bool importReplacement) {
          memset(mTexUploadBuffer + resourceImageSizeBytes, 0, numLoadedBytes - resourceImageSizeBytes);
      }
-
+ 
 -    UploadBaseTexture(mTexUploadBuffer, resultNewLineSize / 4, resultNewHeight);
 +    const Fast::Texture* preparedPadding = nullptr;
 +#ifdef GHOSTSHIP_SWITCH_DEKO3D
@@ -737,12 +783,12 @@ index a43118d..4c8357f 100644
 +#endif
 +    UploadBaseTexture(mTexUploadBuffer, resultNewLineSize / 4, resultNewHeight, preparedPadding);
  }
-
+ 
  const RDP::TmemLoadEntry* Interpreter::FindTmemLoad(uint16_t tmemWord) const {
 @@ -2265,7 +2303,8 @@ void Interpreter::BoxDownsampleRgba32(const uint8_t* src, uint32_t srcW, uint32_
      }
  }
-
+ 
 -void Interpreter::UploadBaseTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height) {
 +void Interpreter::UploadBaseTexture(const uint8_t* rgba32Buf, uint32_t width, uint32_t height,
 +                                    [[maybe_unused]] const Fast::Texture* resource) {
@@ -752,7 +798,7 @@ index a43118d..4c8357f 100644
 @@ -2292,15 +2331,40 @@ void Interpreter::UploadBaseTexture(const uint8_t* rgba32Buf, uint32_t width, ui
          return;
      }
-
+ 
 +    const bool mipDebug = mConsoleVariable->GetInteger("gMipDebug", 0) != 0;
 +#ifdef GHOSTSHIP_SWITCH_DEKO3D
 +    const bool exactPrepared = !mipDebug && resource != nullptr && resource->PreparedWidth == width &&
@@ -769,7 +815,7 @@ index a43118d..4c8357f 100644
      mRapi->SetNextTextureAutoMipmap(true);
      mRapi->UploadTextureMip(rgba32Buf, width, height, 0, totalLevels);
      mRapi->SetNextTextureAutoMipmap(false);
-
+ 
 +#ifdef GHOSTSHIP_SWITCH_DEKO3D
 +    // Subregions, palette conversions and masks still use the live tile data.
 +    if (exactPrepared) {
@@ -805,22 +851,22 @@ index a43118d..4c8357f 100644
  #ifdef GHOSTSHIP_SWITCH_TRACE
  #ifdef GHOSTSHIP_SWITCH_DEKO3D
 diff --git a/src/fast/resource/factory/TextureFactory.cpp b/src/fast/resource/factory/TextureFactory.cpp
-index 05887ea..ac3f369 100644
+index 05887ea3..ac3f3696 100644
 --- a/src/fast/resource/factory/TextureFactory.cpp
 +++ b/src/fast/resource/factory/TextureFactory.cpp
 @@ -2,6 +2,10 @@
  #include "fast/resource/type/Texture.h"
  #include "spdlog/spdlog.h"
-
+ 
 +#include <algorithm>
 +#include <cmath>
 +#include <cstring>
 +
  namespace Fast {
-
+ 
  std::shared_ptr<Ship::IResource>
 @@ -33,16 +37,80 @@ ResourceFactoryBinaryTextureV1::ReadResource(std::shared_ptr<Ship::File> file,
-
+ 
      auto texture = std::make_shared<Texture>(initData);
      auto reader = std::get<std::shared_ptr<Ship::BinaryReader>>(file->Reader);
 +    constexpr size_t headerSize = 7 * sizeof(uint32_t);
@@ -828,7 +874,7 @@ index 05887ea..ac3f369 100644
 +    if (headerOffset > file->Buffer->size() || headerSize > file->Buffer->size() - headerOffset) {
 +        return nullptr;
 +    }
-
+ 
      texture->Type = (TextureType)reader->ReadUInt32();
 -    texture->Width = reader->ReadUInt32();
 -    texture->Height = reader->ReadUInt32();
@@ -900,6 +946,334 @@ index 05887ea..ac3f369 100644
 +        }
 +    }
 +#endif
-
+ 
      return texture;
  }
+diff --git a/src/ship/resource/CcmRawTexturePrefetch.h b/src/ship/resource/CcmRawTexturePrefetch.h
+index 8392df6c..e59a066e 100644
+--- a/src/ship/resource/CcmRawTexturePrefetch.h
++++ b/src/ship/resource/CcmRawTexturePrefetch.h
+@@ -10,12 +10,15 @@
+ #include <memory>
+ #include <stdexcept>
+ #include <span>
++#include <semaphore>
+ #include <string>
+ #include <string_view>
+ #include <thread>
+ #include <utility>
+ #include <zip.h>
+ #include <zlib.h>
++#include <switch.h>
++#include <spdlog/spdlog.h>
+ 
+ namespace Ship {
+ 
+@@ -62,8 +65,10 @@ class CcmRawTexturePrefetch {
+         size_t unusedPending = 0;
+     };
+ 
+-    explicit CcmRawTexturePrefetch(std::span<const Entry> entries, bool retainDoors = false)
+-        : mCount(entries.size()), mTrackDoorPublication(retainDoors) {
++    explicit CcmRawTexturePrefetch(std::span<const Entry> entries, bool retainDoors = false,
++                                   bool isolatedExactTextures = false)
++        : mCount(entries.size()), mTrackDoorPublication(retainDoors),
++          mIsolatedExactTextures(isolatedExactTextures) {
+         if (entries.size() > Capacity) {
+             throw std::invalid_argument("too many CCM prefetch entries");
+         }
+@@ -94,15 +99,26 @@ class CcmRawTexturePrefetch {
+         const auto dispatched = mTrackDoorPublication ? Clock::now() : Clock::time_point{};
+         mThread = std::thread([this, path = std::move(archivePath), report = std::move(report), dispatched] {
+             const auto started = std::chrono::steady_clock::now();
+-            WorkerResult result = Read(path, dispatched);
++            WorkerResult result;
++            if (!mIsolatedExactTextures || R_SUCCEEDED(svcSetThreadPriority(CUR_THREAD_HANDLE, 0x3B))) {
++                result = Read(path, dispatched);
++            }
+             result.elapsedMs = std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - started).count();
+             report(result);
++            if (mIsolatedExactTextures) {
++                // Keep the private owner alive to reclaim unclaimed buffers.
++                // The ZIP handle is already closed when Read returns.
++                mRetireReader.acquire();
++                const auto retired = ReclaimSlots(false);
++                SPDLOG_INFO("Act-select texture files reclaimed: ready={} pending={} claimed={}",
++                            retired.unusedReady, retired.unusedPending, Demand().hits);
++            }
+         });
+     }
+ 
+     std::shared_ptr<File> Take(std::string_view path) {
+-        if (!path.starts_with("r96/")) {
++        if (!mIsolatedExactTextures && !path.starts_with("r96/")) {
+             return nullptr;
+         }
+         for (size_t i = 0; i < mCount; ++i) {
+@@ -133,7 +149,16 @@ class CcmRawTexturePrefetch {
+     }
+ 
+     RetirementResult Cancel(bool keepReadyDoors = false) {
++        if (mIsolatedExactTextures) {
++            RequestIsolatedRetirement();
++            return {};
++        }
+         mStop.store(true, std::memory_order_relaxed);
++        return ReclaimSlots(keepReadyDoors);
++    }
++
++  private:
++    RetirementResult ReclaimSlots(bool keepReadyDoors) {
+         RetirementResult result;
+         for (size_t i = 0; i < mCount; ++i) {
+             auto& slot = mSlots[i];
+@@ -166,6 +191,7 @@ class CcmRawTexturePrefetch {
+ 
+     // These slots belong to the draw owner after Cancel transfers them. Only
+     // a job joined by that owner may touch them between draw begin and end.
++  public:
+     bool HasReadyDoors() const {
+         return std::any_of(mDoors.begin(), mDoors.end(), [](const auto& door) { return bool(door.file); });
+     }
+@@ -195,8 +221,18 @@ class CcmRawTexturePrefetch {
+         return Ns(Clock::now() - mDoorCutTime);
+     }
+ 
++    void RequestIsolatedRetirement() {
++        if (!mStop.exchange(true, std::memory_order_relaxed)) {
++            mRetireReader.release();
++        }
++    }
++
+     void Stop() {
+-        Cancel();
++        if (mIsolatedExactTextures) {
++            RequestIsolatedRetirement();
++        } else {
++            Cancel();
++        }
+         if (mThread.joinable()) {
+             mThread.join();
+         }
+@@ -229,6 +265,10 @@ class CcmRawTexturePrefetch {
+     };
+ 
+     std::shared_ptr<File> ReadEntry(zip_t* archive, const Slot& slot) const {
++        if (mIsolatedExactTextures &&
++            zip_name_locate(archive, (slot.path + ".meta").c_str(), 0) >= 0) {
++            return nullptr;
++        }
+         zip_stat_t stat;
+         zip_stat_init(&stat);
+         constexpr auto required = ZIP_STAT_INDEX | ZIP_STAT_SIZE | ZIP_STAT_CRC;
+@@ -270,6 +310,9 @@ class CcmRawTexturePrefetch {
+     }
+ 
+     WorkerResult Read(const std::string& archivePath, Clock::time_point dispatched) {
++        if (mIsolatedExactTextures && mStop.load(std::memory_order_relaxed)) {
++            return {.skipped = mCount};
++        }
+         // The private read-only handle cannot borrow or outlive an O2R
+         // pool generation. Discard closes it without committing changes.
+         std::unique_ptr<zip_t, decltype(&zip_discard)> archive(
+@@ -320,7 +363,9 @@ class CcmRawTexturePrefetch {
+     Clock::time_point mDoorCutTime{};
+     const size_t mCount;
+     const bool mTrackDoorPublication;
++    const bool mIsolatedExactTextures;
+     std::atomic<bool> mStop{false};
++    std::binary_semaphore mRetireReader{0};
+     std::atomic<unsigned> mDemand{0};
+     std::thread mThread;
+ };
+diff --git a/src/ship/resource/ResourceManager.cpp b/src/ship/resource/ResourceManager.cpp
+index 33ad99be..e9bbdef8 100644
+--- a/src/ship/resource/ResourceManager.cpp
++++ b/src/ship/resource/ResourceManager.cpp
+@@ -22,6 +22,7 @@
+ 
+ #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+ #include "CcmBobombReadiness.h"
++#include "ship/resource/archive/O2rArchive.h"
+ #include <filesystem>
+ #endif
+ 
+@@ -122,6 +123,7 @@ void ResourceManager::OnInit(const nlohmann::json& initArgs) {
+ ResourceManager::~ResourceManager() {
+ #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+     StopCcmTexturePrefetch();
++    StopActSelectTexturePrefetch();
+ #endif
+     SPDLOG_INFO("destruct ResourceManager");
+ }
+@@ -375,6 +377,86 @@ void ResourceManager::CloseCcmDoorReadiness(const char* reason) {
+                 mCcmDoorPush, mCcmDoorPairs, reason, mCcmDoorRetained, mCcmDoorHits, unused);
+ }
+ 
++bool ResourceManager::StartActSelectTexturePrefetch(std::span<const RawPrefetchEntry> entries) {
++    if (mActSelectTexturePrefetch || !IsAltAssetsEnabled() || mDefaultCacheOwner || mDefaultCacheArchive) {
++        return false;
++    }
++
++    std::shared_ptr<Archive> source;
++    std::vector<RawPrefetchEntry> admitted;
++    try {
++        const auto archives = mArchiveManager->GetArchives();
++        for (const auto& entry : entries) {
++            const std::string path(entry.path);
++            if (!path.starts_with("alt/") || GetCachedResource(path, true)) {
++                continue;
++            }
++            const auto* mapped = mArchiveManager->HashToString(CRC64(path.c_str()));
++            if (!mapped || *mapped != path ||
++                mArchiveManager->HashToString(CRC64((path + ".meta").c_str()))) {
++                continue;
++            }
++            // Reproduce the last-mounted winner without entering the live
++            // file map, where ordinary misses can insert negative entries.
++            const auto winner = std::find_if(archives->rbegin(), archives->rend(), [&](const auto& archive) {
++                return archive->HasFile(path);
++            });
++            if (winner == archives->rend() || !std::dynamic_pointer_cast<O2rArchive>(*winner) ||
++                (source && *winner != source)) {
++                continue;
++            }
++            source = *winner;
++            admitted.push_back(entry);
++        }
++
++        if (!admitted.empty()) {
++            auto prefetch = std::make_unique<CcmRawTexturePrefetch>(admitted, false, true);
++            prefetch->Start(source->GetPath(), [](const auto& result) {
++                SPDLOG_INFO("Act-select texture prefetch finished: ready={} failed={} skipped={} bytes={} ms={:.3f}",
++                            result.ready, result.failed, result.skipped, result.bytes, result.elapsedMs);
++            });
++            mActSelectArchiveManager = mArchiveManager;
++            mActSelectArchiveRevision = mArchiveManager->GetMappingRevision();
++            mActSelectTexturePrefetch = std::move(prefetch);
++            return true;
++        }
++    } catch (const std::exception&) {
++        // The ordinary demand loader owns all files when preparation cannot start.
++    }
++    return false;
++}
++
++std::shared_ptr<File> ResourceManager::TakeActSelectTexture(const std::string& path) {
++    if (!mActSelectDemandOpen || mDefaultCacheOwner || mDefaultCacheArchive || !IsAltAssetsEnabled() ||
++        mActSelectArchiveManager != mArchiveManager ||
++        mActSelectArchiveRevision != mArchiveManager->GetMappingRevision() || !path.starts_with("alt/actors/sparkle/")) {
++        return nullptr;
++    }
++    return mActSelectTexturePrefetch->Take(path);
++}
++
++void ResourceManager::OpenActSelectTextureDemand() {
++    mActSelectDemandOpen = mActSelectTexturePrefetch && !mActSelectCancelled;
++}
++
++void ResourceManager::CancelActSelectTexturePrefetch(const char* reason) {
++    mActSelectDemandOpen = false;
++    if (!mActSelectTexturePrefetch || mActSelectCancelled) {
++        return;
++    }
++    mActSelectCancelled = true;
++    mActSelectTexturePrefetch->RequestIsolatedRetirement();
++    SPDLOG_INFO("Act-select texture retirement requested: reason={}", reason);
++}
++
++void ResourceManager::StopActSelectTexturePrefetch() {
++    if (mActSelectTexturePrefetch) {
++        CancelActSelectTexturePrefetch("shutdown");
++        mActSelectTexturePrefetch.reset();
++    }
++    mActSelectArchiveManager.reset();
++}
++
+ void ResourceManager::StopCcmTexturePrefetch() {
+     ExpireCcmTexturePrefetch("shutdown");
+     if (mRawPrefetch) {
+@@ -413,7 +495,8 @@ std::shared_ptr<File> ResourceManager::LoadFileProcess(const ResourceIdentifier&
+ std::shared_ptr<IResource> ResourceManager::LoadResourceProcess(const ResourceIdentifier& identifier, bool loadExact,
+                                                                 std::shared_ptr<ResourceInitData> initData,
+                                                                 Fast::TextureSplitLeg* leg,
+-                                                                [[maybe_unused]] const CcmReadyTextureDraw* readyDraw) {
++                                                                [[maybe_unused]] const CcmReadyTextureDraw* readyDraw,
++                                                                std::shared_ptr<File> preparedFile) {
+     // Check for and remove the OTR signature
+     if (OtrSignatureCheck(identifier.Path.c_str())) {
+         const auto newFilePath = identifier.Path.substr(7);
+@@ -466,15 +549,15 @@ std::shared_ptr<IResource> ResourceManager::LoadResourceProcess(const ResourceId
+     Fast::TextureSplitTimer fileTimer(leg ? &leg->file : nullptr);
+     // Get the file from the OTR
+ #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+-    std::shared_ptr<File> file;
++    auto file = std::move(preparedFile);
+     auto* prefetch = mActiveRawPrefetch.load(std::memory_order_acquire);
+-    if (readyDraw) {
++    if (!file && readyDraw) {
+         if (readyDraw->doorPool) {
+             file = readyDraw->doorPool->TakeReadyDoor(identifier.Path, readyDraw->push, readyDraw->slot, readyDraw->pair);
+         } else {
+             file = readyDraw->bobomb->Take(identifier.Path, readyDraw->push, readyDraw->slot, readyDraw->pair);
+         }
+-    } else if (prefetch && loadExact && identifier.Owner == 0 && !identifier.Parent && !initData &&
++    } else if (!file && prefetch && loadExact && identifier.Owner == 0 && !identifier.Parent && !initData &&
+                CcmPrefetchMappingIsCurrent()) {
+         file = prefetch->Take(identifier.Path);
+     }
+@@ -482,7 +565,7 @@ std::shared_ptr<IResource> ResourceManager::LoadResourceProcess(const ResourceId
+         file = LoadFileProcess(identifier.Path);
+     }
+ #else
+-    auto file = LoadFileProcess(identifier.Path);
++    auto file = preparedFile ? std::move(preparedFile) : LoadFileProcess(identifier.Path);
+ #endif
+     fileTimer.Stop();
+     if (leg) {
+@@ -568,7 +651,7 @@ ResourceManager::LoadResourceAsync(const ResourceIdentifier& identifier, bool lo
+ std::shared_future<std::shared_ptr<IResource>>
+ ResourceManager::QueueResourceLoad(const ResourceIdentifier& identifier, bool loadExact, BS::priority_t priority,
+                                    std::shared_ptr<ResourceInitData> initData, Fast::TextureSplitLeg* leg,
+-                                   [[maybe_unused]] bool joinedDraw) {
++                                   [[maybe_unused]] bool joinedDraw, std::shared_ptr<File> preparedFile) {
+ #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+     // The three scoped call sites join this job before the owner can end
+     // the draw. A previously submitted job never sees the retained files.
+@@ -588,7 +671,7 @@ ResourceManager::QueueResourceLoad(const ResourceIdentifier& identifier, bool lo
+     }
+ #endif
+     return GetThreadPool()->Get()->submit_task(
+-        [this, identifier, loadExact, initData, leg
++        [this, identifier, loadExact, initData, leg, preparedFile = std::move(preparedFile)
+ #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+          , readyDraw
+ #endif
+@@ -600,9 +683,10 @@ ResourceManager::QueueResourceLoad(const ResourceIdentifier& identifier, bool lo
+             }
+ #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+             return LoadResourceProcess(identifier, loadExact, initData, leg,
+-                                       readyDraw.doorPool || readyDraw.bobomb ? &readyDraw : nullptr);
++                                       readyDraw.doorPool || readyDraw.bobomb ? &readyDraw : nullptr,
++                                       preparedFile);
+ #else
+-            return LoadResourceProcess(identifier, loadExact, initData, leg);
++            return LoadResourceProcess(identifier, loadExact, initData, leg, nullptr, preparedFile);
+ #endif
+         },
+         priority);
+@@ -731,7 +815,12 @@ std::shared_ptr<IResource> ResourceManager::LoadFast3dExactTexture(const std::st
+     if (leg) {
+         leg->queueStart = queue.Start();
+     }
+-    auto resource = QueueResourceLoad(identifier, /*loadExact=*/true, BS::pr::highest, nullptr, leg, /*joinedDraw=*/true).get();
++    std::shared_ptr<File> preparedFile;
++#if defined(__SWITCH__) && !defined(ENABLE_SCRIPTING)
++    preparedFile = TakeActSelectTexture(filePath);
++#endif
++    auto resource = QueueResourceLoad(identifier, /*loadExact=*/true, BS::pr::highest, nullptr, leg,
++                                      /*joinedDraw=*/true, std::move(preparedFile)).get();
+     queue.Stop();
+     if (leg) {
+         leg->found = resource != nullptr;

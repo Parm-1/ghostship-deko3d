@@ -750,6 +750,17 @@ static void ReportLoad(const std::shared_ptr<Ship::ScriptLoader>& scripts) {
 
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
 namespace {
+enum class StarPrefetchRoute { Idle, Selector, Transit, Course, Retired };
+StarPrefetchRoute sStarPrefetchRoute = StarPrefetchRoute::Idle;
+
+void RetireStarTexturePrefetch(const char* reason) {
+    if (sStarPrefetchRoute == StarPrefetchRoute::Idle || sStarPrefetchRoute == StarPrefetchRoute::Retired) {
+        return;
+    }
+    sStarPrefetchRoute = StarPrefetchRoute::Retired;
+    ShipCompat::GetResourceManager()->CancelActSelectTexturePrefetch(reason);
+}
+
 bool sCcmTexturePrefetchEnabled = false;
 bool sCcmDoorReadinessEnabled = false;
 bool sCcmBobombReadinessEnabled = false;
@@ -828,11 +839,58 @@ void OnCcmTexturePrefetchDestination(int16_t level, int16_t area, const char* ro
 }
 } // namespace
 
+extern "C" void StarTexturePrefetchOnActSelect(int16_t level) {
+    if (sStarPrefetchRoute != StarPrefetchRoute::Idle || level != LEVEL_BOB ||
+        CVarGetInteger("gEnhancements.Graphics.AsyncTextureLoad", 0)) {
+        return;
+    }
+    const auto interpreter = gsFast3dWindow ? gsFast3dWindow->GetInterpreterWeak().lock() : nullptr;
+    auto* renderer = interpreter ? interpreter->GetCurrentRenderingAPI() : nullptr;
+    if (!renderer || std::string_view(renderer->GetName()) != "deko3d") {
+        return;
+    }
+    static constexpr Ship::ResourceManager::RawPrefetchEntry entries[] = {
+        {"alt/actors/sparkle/sparkle_5", 349284, 0x5557bfb5},
+        {"alt/actors/sparkle/sparkle_4", 349284, 0x4ef8e457},
+        {"alt/actors/sparkle/sparkle_3", 349284, 0xf8c49a64},
+        {"alt/actors/sparkle/sparkle_2", 349284, 0x01065bd2},
+        {"alt/actors/sparkle/sparkle_1", 349284, 0xda77bb38},
+        {"alt/actors/sparkle/sparkle_0", 349284, 0x4befb5c4},
+    };
+    if (ShipCompat::GetResourceManager()->StartActSelectTexturePrefetch(entries)) {
+        sStarPrefetchRoute = StarPrefetchRoute::Selector;
+    }
+}
+
+extern "C" void StarTexturePrefetchOnActConfirmed(int16_t level) {
+    if (sStarPrefetchRoute == StarPrefetchRoute::Selector && level == LEVEL_BOB) {
+        sStarPrefetchRoute = StarPrefetchRoute::Transit;
+    }
+}
+
+extern "C" void StarTexturePrefetchOnCourseEntered(int16_t level, int16_t area) {
+    if (sStarPrefetchRoute == StarPrefetchRoute::Transit && level == LEVEL_BOB && area == 1) {
+        sStarPrefetchRoute = StarPrefetchRoute::Course;
+        ShipCompat::GetResourceManager()->OpenActSelectTextureDemand();
+    } else {
+        RetireStarTexturePrefetch("course_changed");
+    }
+}
+
+extern "C" void StarTexturePrefetchOnReset() {
+    RetireStarTexturePrefetch("reset_or_special_warp");
+}
+
 extern "C" void CcmTexturePrefetchOnWarp(int16_t level, int16_t area) {
+    RetireStarTexturePrefetch("warp");
     OnCcmTexturePrefetchDestination(level, area, "warp");
 }
 
 extern "C" void CcmTexturePrefetchOnAreaExit() {
+    // The confirmed act selector clears its own area before course entry.
+    if (sStarPrefetchRoute != StarPrefetchRoute::Transit) {
+        RetireStarTexturePrefetch("area_exit");
+    }
     if (sCcmDoorReadinessEnabled || sCcmBobombReadinessEnabled) {
         ShipCompat::GetResourceManager()->CloseCcmTextureReadiness("area_exit");
     }
@@ -841,6 +899,7 @@ extern "C" void CcmTexturePrefetchOnAreaExit() {
 extern "C" void CcmTexturePrefetchOnSelector(int16_t level) {
     // The selector confirms the level, then the stock default spawn is
     // selected by its native intro route.
+    RetireStarTexturePrefetch("debug_selector");
     OnCcmTexturePrefetchDestination(level, 1, "selector");
 }
 #endif
@@ -1932,6 +1991,7 @@ void GameEngine::Create(int argc, char* argv[]) {
 void GameEngine::Destroy() {
     SaveFileFinishAchievementWrites();
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    ShipCompat::GetResourceManager()->StopActSelectTexturePrefetch();
     if (sCcmTexturePrefetchEnabled) {
         ShipCompat::GetResourceManager()->StopCcmTexturePrefetch();
     }
@@ -2190,6 +2250,12 @@ void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolation
     PhaseWitnessMark(PhaseEventsBegin, 0, 0);
 #endif
     wnd->HandleEvents();
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    if (sStarPrefetchRoute != StarPrefetchRoute::Idle && sStarPrefetchRoute != StarPrefetchRoute::Retired &&
+        CVarGetInteger("gEnhancements.Graphics.AsyncTextureLoad", 0)) {
+        RetireStarTexturePrefetch("async_textures");
+    }
+#endif
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     PhaseWitnessMark(PhaseEventsEnd, 0, 0);
 #endif
@@ -2276,6 +2342,7 @@ void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolation
     bool curAltAssets = Port_FeatureInt("graphics.alt_assets", 0);
     if (prevAltAssets != curAltAssets) {
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+        RetireStarTexturePrefetch("alternate_assets_changed");
         if (sCcmTexturePrefetchEnabled) {
             ShipCompat::GetResourceManager()->ExpireCcmTexturePrefetch("assets_changed");
         }

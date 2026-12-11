@@ -21,6 +21,7 @@
 #include "port/interpolation/FrameInterpolation.h"
 #include "star_select.h"
 #include "port/features/Features.h"
+#include "port/CcmTexturePrefetch.h"
 
 /**
  * @file star_select.c
@@ -450,5 +451,13 @@ s32 lvl_update_obj_and_load_act_button_actions(UNUSED s32 arg, UNUSED s32 unused
 
     area_update_objects();
     sActSelectorMenuTimer++;
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    // The fade is over and this update did not confirm a selection.
+    if (sLoadedActNum != 0) {
+        StarTexturePrefetchOnActConfirmed(gCurrLevelNum);
+    } else if (sActSelectorMenuTimer == 12) {
+        StarTexturePrefetchOnActSelect(gCurrLevelNum);
+    }
+#endif
     return sLoadedActNum;
 }

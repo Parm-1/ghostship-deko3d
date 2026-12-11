@@ -236,6 +236,7 @@ void set_play_mode(s16 playMode) {
 
 void warp_special(s32 arg) {
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    StarTexturePrefetchOnReset();
     CcmTexturePrefetchOnAreaExit();
 #endif
     sCurrPlayMode = PLAY_MODE_CHANGE_LEVEL;
@@ -1271,6 +1272,9 @@ s32 init_level(void) {
 
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     CcmTickMotionEnter(directCcmEntry);
+#endif
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+    StarTexturePrefetchOnCourseEntered(gCurrLevelNum, gCurrentArea ? gCurrentArea->index : -1);
 #endif
 
     return 1;
