@@ -34,6 +34,7 @@
 #include "port/importer/ResourceType.h"
 #include "port/interpolation/FrameInterpolation.h"
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+#include "fast/backends/gfx_deko3d.h"
 #include "port/CcmTexturePrefetch.h"
 #include "port/CcmTickMotion.h"
 #include <cstdio>
@@ -752,6 +753,28 @@ bool sCcmTexturePrefetchEnabled = false;
 bool sCcmDoorReadinessEnabled = false;
 bool sCcmBobombReadinessEnabled = false;
 
+void SeedSharedHdTexture(Fast::Interpreter& interpreter) {
+    auto* renderer = interpreter.GetCurrentRenderingAPI();
+    if (std::string_view(renderer->GetName()) != "deko3d" ||
+        !CVarGetInteger("gDeveloperTools.ExperimentalPreparedTextures", 0)) {
+        return;
+    }
+    const auto manager = ShipCompat::GetResourceManager();
+    constexpr auto path = "alt/actors/star/star_surface";
+    if (!manager->IsAltAssetsEnabled() || !manager->GetArchiveManager()->HasFile(path)) {
+        return;
+    }
+    // Pilot one shared texture while startup owns the archive mapping.
+    // Steady-state streaming must use a stable source rather than borrowing
+    // a live archive reader across remounts.
+    const auto start = std::chrono::steady_clock::now();
+    auto texture = std::dynamic_pointer_cast<Fast::Texture>(manager->LoadResource(path, /*loadExact=*/true));
+    const bool queued =
+        static_cast<Fast::GfxRenderingAPIDeko3d*>(renderer)->QueuePreparedTexture(std::move(texture));
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    SPDLOG_INFO("Prepared HD startup request: queued={}, archive acquisition {:.1f} ms", queued, ms);
+}
+
 void PrepareCcmTexturePrefetch() {
     auto* marker = std::fopen("./ccm-warp-texture-prefetch.on", "rb");
     if (!marker) {
@@ -938,6 +961,11 @@ void GameEngine::FinishInit() {
     ShipCompat::GetResourceManager()->SetAltAssetsEnabled(prevAltAssets);
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
     PrepareCcmTexturePrefetch();
+    if (gsFast3dWindow) {
+        if (auto interpreter = gsFast3dWindow->GetInterpreterWeak().lock()) {
+            SeedSharedHdTexture(*interpreter);
+        }
+    }
 #endif
 
     Instance->AudioInit();
@@ -2173,6 +2201,10 @@ void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolation
         ShipCompat::GetResourceManager()->CloseCcmTextureReadiness("draw_ineligible");
     }
     bool completedCcmDraw = true;
+    auto* renderer = interpreter->GetCurrentRenderingAPI();
+    if (std::string_view(renderer->GetName()) == "deko3d") {
+        static_cast<Fast::GfxRenderingAPIDeko3d*>(renderer)->BeginPreparedTextureGroup();
+    }
 #endif
     interpreter->mInterpolationIndex = 0;
     for (const auto& r : replacements) {
