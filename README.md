@@ -11,7 +11,7 @@ A Nintendo Switch fork of [HarbourMasters' Ghostship](https://github.com/Harbour
 3. Open `Ghostship.nro` from full-memory Homebrew Menu. If you use title takeover, hold **R** while launching an installed game to open Homebrew Menu.
 4. To move an existing save, copy the `saves/` directory from a compatible Ghostship 3.0.0 install into the new folder before playing.
 
-The ZIP includes the Switch executable, its `ghostship.o2r` support archive, and a 52-entry shader cache seed. Supply your own `sm64.o2r`.
+The 3.1.0 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and an expanded embedded set of prepared shaders. Your existing compatible 3.0 `sm64.o2r` works with 3.1.0.
 
 ## Optional HD textures
 
@@ -32,11 +32,12 @@ The tested HD setup uses Reloaded textures with the original model geometry. Cus
 | **Stock Performance**, internal resolution, and VSync | Stock clocks, 1×, and VSync on |
 | **Interpolation** | 60 FPS target with the original 30 Hz game simulation |
 
-The release was played on Switch with HD Reloaded, unlimited draw distance, and LODs disabled. One logged session averaged about **59.6 rendered FPS including interpolation**. Area transitions can still cause brief stalls. [Release notes](https://github.com/Parm-1/ghostship-deko3d/releases/tag/switch-deko3d-3.0.0-r1)
+Version 3.1.0 fixes visible terrain cracks at the Whomp’s Fortress entrance and along the Thwomp stairs. The 3.1.0 release was exercised in Ryujinx. The previous 3.0.0 release was also played on a physical Switch with Reloaded HD and full visibility. [3.1.0 release notes](https://github.com/Parm-1/ghostship-deko3d/releases/tag/switch-deko3d-3.1.0)
 
 ## Development
 
 - [Build the Switch fork from source](docs/switch-build.md) for the pinned SDK and renderer instructions.
+- To reproduce 3.1.0, check out the release tag and use the published LibUltraShip tree as `GHOSTSHIP_SWITCH_LIBULTRASHIP_SOURCE_DIR`. [Pinned 3.1.0 renderer source](https://github.com/Parm-1/libultraship/tree/5d84a21101872f348a4ca67efde8606410befffe)
 - [Visit HarbourMasters' Ghostship](https://github.com/HarbourMasters/Ghostship) for desktop releases and upstream documentation.
 
 ## Credits
