@@ -9,6 +9,7 @@ import struct
 import sys
 import warnings
 import zipfile
+import zlib
 
 
 OTR_HEADER_SIZE = 64
@@ -20,6 +21,11 @@ NONINDEXED_TYPES = {1, 2, 5, 6, 7, 8, 9}
 MAX_DIMENSION = 2048
 MIN_MIP_SIZE = 16
 SIGNATURE = b"GSHDMIP1"
+PADDED_SIGNATURE = b"GSHDMIP2"
+STAR_ENTRY = "alt/actors/star/star_surface"
+STAR_CRC = 0x1A94162A
+STAR_BODY = (2, 1024, 1024, 1, 64.0, 32.0, 1024 * 1024 * 4)
+STAR_PADDED_HEIGHT = 2048
 ZIP_UTF8 = 1 << 11
 COPY_CHUNK_SIZE = 1024 * 1024
 
@@ -100,28 +106,56 @@ def scale_alpha(alpha, base_coverage, np):
     alpha[:] = table[alpha]
 
 
-def prepare_entry(source, info, np):
+def prepare_entry(source, info, np, pad_star=False):
     with source.open(info) as entry:
         header = entry.read(IMAGE_OFFSET)
         layout = texture_layout(header, info.file_size)
+        is_star = info.filename == STAR_ENTRY
+        if is_star and pad_star and layout is None:
+            raise ValueError("unexpected Reloaded star texture layout")
         if layout is None:
             return None, False
         width, height, byte_count, dimensions = layout
+        known_star = is_star and header[0] == 0 and struct.unpack_from(
+            "<" + TEXTURE_BODY, header, OTR_HEADER_SIZE
+        ) == STAR_BODY
+        if is_star and pad_star and not known_star:
+            raise ValueError("unexpected Reloaded star texture header")
         image_bytes = entry.read(byte_count)
         if len(image_bytes) != byte_count:
             raise zipfile.BadZipFile("truncated texture image")
         trailing_bytes = info.file_size - IMAGE_OFFSET - byte_count
+        base_crc = info.CRC
         if trailing_bytes:
             # Preserve existing suffixes. Count a recognized trailer separately.
-            expected = len(SIGNATURE) + sum(w * h * 4 for w, h in dimensions)
-            return None, trailing_bytes == expected and entry.read(len(SIGNATURE)) == SIGNATURE
+            signature = entry.read(len(SIGNATURE))
+            if signature == PADDED_SIGNATURE and known_star:
+                dimensions = mip_dimensions(width, STAR_PADDED_HEIGHT)
+            elif signature != SIGNATURE:
+                return None, False
+            expected = len(signature) + sum(w * h * 4 for w, h in dimensions)
+            recognized = trailing_bytes == expected
+            if not (pad_star and known_star and recognized and signature == SIGNATURE):
+                return None, recognized
+            # Upgrade an earlier cook only when its original resource matches.
+            base_crc = zlib.crc32(image_bytes, zlib.crc32(header))
 
+    signature = SIGNATURE
     image = np.frombuffer(image_bytes, dtype=np.uint8).reshape(height, width, 4)
+    if is_star and pad_star:
+        if base_crc != STAR_CRC:
+            raise ValueError("unexpected Reloaded star texture ZIP CRC")
+        padded = np.zeros((STAR_PADDED_HEIGHT, width, 4), dtype=np.uint8)
+        padded[:height] = image
+        image = padded
+        dimensions = mip_dimensions(width, STAR_PADDED_HEIGHT)
+        signature = PADDED_SIGNATURE
+
     opaque = np.count_nonzero(image[..., 3] >= 128)
-    texels = width * height
+    texels = image.shape[0] * image.shape[1]
     preserve_coverage = 0 < opaque < texels
     base_coverage = np.float32(opaque) / np.float32(texels)
-    result = [header, image_bytes, SIGNATURE]
+    result = [header, image_bytes, signature]
     for _ in dimensions:
         image = downsample(image, np)
         if preserve_coverage:
@@ -160,7 +194,7 @@ def copy_span(source, output, start, end):
         start += len(data)
 
 
-def cook_archive(source, output, matches, np):
+def cook_archive(source, output, matches, np, pad_star=False):
     entries = source.infolist()
     names = {entry.filename for entry in entries}
     # ZIP central-directory order is independent of local-record order. Use the
@@ -187,7 +221,7 @@ def cook_archive(source, output, matches, np):
             and (not matches or any(fnmatchcase(info.filename, pattern) for pattern in matches))
         ):
             selected += 1
-            chunks, has_trailer = prepare_entry(source, info, np)
+            chunks, has_trailer = prepare_entry(source, info, np, pad_star)
         result = rewrite_info(info)
         if chunks is None:
             # Preserve the original local header, local-only extra fields,
@@ -222,6 +256,7 @@ def main():
         metavar="GLOB",
         help="cook matching ZIP member names only, repeatable (default: all eligible entries)",
     )
+    parser.add_argument("--pad-star", action="store_true", help="cook the Reloaded star mips for its padded upload")
     args = parser.parse_args()
     try:
         import numpy as np
@@ -236,7 +271,9 @@ def main():
                     # because archive member names can be private.
                     with warnings.catch_warnings():
                         warnings.filterwarnings("ignore", message="Duplicate name:", category=UserWarning)
-                        total, selected, cooked, already_prepared = cook_archive(source, output, args.match, np)
+                        total, selected, cooked, already_prepared = cook_archive(
+                            source, output, args.match, np, args.pad_star
+                        )
             except BaseException:
                 raw_output.close()
                 args.output.unlink()

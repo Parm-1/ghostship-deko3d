@@ -9,7 +9,7 @@ The target is 1080p with Reloaded HD, full draw distance, geometry LODs disabled
 3. The renderer alone owns GPU allocation, staging, and descriptors. The pilot records row bands into a private image within a 128 KiB budget and the remaining staging capacity at frame end. A full ring defers work. The descriptor becomes usable at the next interpolation group after the final band is ordered on the render queue. Cancellation retires the image through a frame fence.
 4. Schedule likely first-use textures before a course or room becomes visible. A request's identity includes the resource generation and the actual full-image interpretation. A path can also be drawn as a subregion, with different coverage, or through a palette. Scene changes cancel unused requests. Keep both interpolation slots on the same residency state and measure any visible transition.
 
-The pilot prepares one shared texture, the side of a spinning coin, at startup under `gDeveloperTools.ExperimentalPreparedTextures=1`. The initial archive acquisition is synchronous and logged. If an eligible draw needs it before the transfer completes, the draw follows the existing synchronous HD upload and retires the partial private image. Compatible cooked textures outside the pilot skip mip generation and still upload synchronously. The Reloaded star surface demonstrates why the draw shape matters. Its 1024 × 1024 archive image is drawn as a 1024 × 2048 image with zero padding. The full-image prepared path leaves this draw on the existing importer. Entry stalls without texture imports need separate attribution.
+The star pilot activates at startup under `gDeveloperTools.ExperimentalPreparedTextures=1`. Reloaded supplies a 1024 × 1024 star surface, but Fast3D imports it as a 1024 × 2048 image with zero padding. The optional star trailer contains mips for that padded image and retains the original archive pixels. Deko3D stages the base, padding, and mips before first use in at most 1 MiB of image bytes per recording frame. The interpreter checks the live dimensions, byte count, source offset, and mip mode before adopting it. An early draw uses the same padded pixels and prepared mips through the synchronous uploader. Other tile layouts keep the existing importer. Entry stalls without texture imports need separate attribution.
 
 ## Build and prepare the pack
 
@@ -21,7 +21,7 @@ Run the cooker locally with Python 3 and NumPy. The input archive stays availabl
 python3 tools/switch/cook-hd-texture-mips.py input.o2r prepared.o2r
 ```
 
-To prepare only the pilot texture, add `--match 'alt/actors/coin/coin_side'`.
+To prepare only the padded Reloaded star, add `--match 'alt/actors/star/star_surface' --pad-star`.
 
 ## Validation
 
