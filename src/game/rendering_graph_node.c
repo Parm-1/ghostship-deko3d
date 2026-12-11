@@ -328,7 +328,17 @@ void geo_process_level_of_detail(struct GraphNodeLevelOfDetail *node) {
     Mtx *mtx = gMatStackFixed[gMatStackIndex];
     s16 distanceFromCam = -GET_HIGH_S16_OF_32(mtx->m[1][3]); // z-component of the translation column
 #endif
-    if(Port_FeatureInt("enhancements.disable_lod", 1) == 1) {
+    /*
+     * Static level geometry also uses render-range nodes, but its near and far
+     * branches are not guaranteed to be interchangeable LODs. Whomp's Fortress
+     * is the visible counterexample: forcing distance zero selects incomplete
+     * near-only scenery and exposes the sky through the course. Keep those
+     * authored ranges while still forcing the highest-detail branch for actors.
+     */
+    struct Object *object = (struct Object *) gCurGraphNodeObject;
+    const s32 isStaticLevelGeometry = object != NULL &&
+        object->modelId >= MODEL_LEVEL_GEOMETRY_03 && object->modelId <= MODEL_LEVEL_GEOMETRY_16;
+    if (Port_FeatureInt("enhancements.disable_lod", 1) == 1 && !isStaticLevelGeometry) {
         distanceFromCam = 0;
     }
 
