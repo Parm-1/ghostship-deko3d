@@ -6,10 +6,10 @@ The target is 1080p with Reloaded HD, full draw distance, geometry LODs disabled
 
 1. The resource manager resolves the exact winner before preparing work. An immutable result owns its bytes, dimensions, interpretation, and source generation. Archive handles managed by the live VFS cannot outlive a mapping change in a worker.
 2. Move work that depends only on the pixels to preparation. The first implementation accepts a versioned mip trailer after the declared texture bytes. Extended archives remain readable by existing consumers. The renderer uses the prepared levels only when the live import sees the original image address and dimensions, with no palette conversion, mask, explicit N64 mip chain, or debug tint. Other draws keep the existing import path.
-3. The renderer alone owns GPU allocation, staging, and descriptors. The pilot records row bands into a private image within a 1 MiB budget and the remaining staging capacity at frame end. A full ring defers work. The descriptor becomes usable at the next interpolation group after the final band is ordered on the render queue. Cancellation retires the image through a frame fence.
+3. The renderer alone owns GPU allocation, staging, and descriptors. The pilot records row bands into a private image within a 128 KiB budget and the remaining staging capacity at frame end. A full ring defers work. The descriptor becomes usable at the next interpolation group after the final band is ordered on the render queue. Cancellation retires the image through a frame fence.
 4. Schedule likely first-use textures before a course or room becomes visible. A request's identity includes the resource generation and the actual full-image interpretation. A path can also be drawn as a subregion, with different coverage, or through a palette. Scene changes cancel unused requests. Keep both interpolation slots on the same residency state and measure any visible transition.
 
-The pilot prepares one shared texture, the HD star surface, at startup under `gDeveloperTools.ExperimentalPreparedTextures=1`. The initial archive acquisition is synchronous and logged. If an eligible draw needs it before the transfer completes, the draw follows the existing synchronous HD upload and retires the partial private image. Compatible cooked textures outside the pilot skip mip generation and still upload synchronously. Entry stalls without texture imports need separate attribution.
+The pilot prepares one shared texture, the side of a spinning coin, at startup under `gDeveloperTools.ExperimentalPreparedTextures=1`. The initial archive acquisition is synchronous and logged. If an eligible draw needs it before the transfer completes, the draw follows the existing synchronous HD upload and retires the partial private image. Compatible cooked textures outside the pilot skip mip generation and still upload synchronously. The Reloaded star surface demonstrates why the draw shape matters. Its 1024 × 1024 archive image is drawn as a 1024 × 2048 image with zero padding. The full-image prepared path leaves this draw on the existing importer. Entry stalls without texture imports need separate attribution.
 
 ## Build and prepare the pack
 
@@ -21,7 +21,7 @@ Run the cooker locally with Python 3 and NumPy. The input archive stays availabl
 python3 tools/switch/cook-hd-texture-mips.py input.o2r prepared.o2r
 ```
 
-To prepare only the pilot texture, add `--match 'alt/actors/star/star_surface'`.
+To prepare only the pilot texture, add `--match 'alt/actors/coin/coin_side'`.
 
 ## Validation
 

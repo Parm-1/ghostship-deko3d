@@ -760,7 +760,7 @@ void SeedSharedHdTexture(Fast::Interpreter& interpreter) {
         return;
     }
     const auto manager = ShipCompat::GetResourceManager();
-    constexpr auto path = "alt/actors/star/star_surface";
+    constexpr auto path = "alt/actors/coin/coin_side";
     if (!manager->IsAltAssetsEnabled() || !manager->GetArchiveManager()->HasFile(path)) {
         return;
     }
