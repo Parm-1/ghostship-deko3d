@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <string_view>
 #include <zlib.h>
+#include "spdlog/spdlog.h"
 
 namespace {
 
@@ -52,9 +53,14 @@ bool CanDeferArray(const std::shared_ptr<Ship::File>& painting, const Ship::Reso
         const auto manager = ShipCompat::GetResourceManager();
         const auto archives = manager->GetArchiveManager();
         const std::string alternate = "alt/" + path;
-        return !archives->HasFile(alternate) && !archives->HasFile(path + ".meta") &&
-               !archives->HasFile(alternate + ".meta") &&
-               MatchesStockBytes(manager->LoadFileProcess(path), 84, row.arrayCrc);
+        if (archives->HashToString(ResourceGetCrcByName(alternate.c_str()))) {
+            return false;
+        }
+        const auto arrayArchive = archives->GetArchiveFromFile(path);
+        if (!arrayArchive || arrayArchive->LoadFile(path + ".meta")) {
+            return false;
+        }
+        return MatchesStockBytes(arrayArchive->LoadFile(path), 84, row.arrayCrc);
     }
     return false;
 }
@@ -117,6 +123,9 @@ SM64::PaintingFactoryV0::ReadResource(std::shared_ptr<Ship::File> file,
         painting->mTextureArrayPath = "__OTR__";
         painting->mTextureArrayPath += name;
         painting->mData.textureArray = reinterpret_cast<uint8_t**>(painting->mTextureArrayPath.data());
+        if (initData->Path == "levels/castle_inside/bob_painting") {
+            SPDLOG_INFO("Castle painting ripple texture array deferred: {}", name);
+        }
     } else
 #endif
     {
