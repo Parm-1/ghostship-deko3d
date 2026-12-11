@@ -7,8 +7,19 @@
 #include "port/data/SaveModData.h"
 
 #include <cstdlib>
-#include <fstream>
 #include <filesystem>
+#include <fstream>
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+#include <algorithm>
+#include <array>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <vector>
+#endif
 namespace fs = std::filesystem;
 
 extern "C" struct SaveBuffer gSaveBuffer;
@@ -42,6 +53,144 @@ static void Init() {
     }
 }
 
+namespace {
+
+void WriteAchievements(int32_t fileIndex, const json& snapshot) {
+    const fs::path path = SavesPath() / ("save_" + std::to_string(fileIndex) + ".json");
+    std::ifstream in(path);
+    if (!in.is_open()) {
+        return;
+    }
+
+    json document;
+    in >> document;
+    in.close();
+    document["shipSaveData"]["achievementSaveData"] = snapshot;
+    // Serialize before opening the save for writing.
+    const std::string contents = document.dump(1);
+    std::ofstream out(path);
+    out.exceptions(std::ios::failbit | std::ios::badbit);
+    out << contents;
+    out.close();
+}
+
+void WriteAchievementsSafely(int32_t fileIndex, const json& snapshot) {
+    try {
+        WriteAchievements(fileIndex, snapshot);
+    } catch (const std::exception& error) {
+        SPDLOG_ERROR("Failed to persist achievements for save slot {}: {}", fileIndex, error.what());
+    }
+}
+
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+struct AchievementSnapshot {
+    bool cheated;
+    int32_t capStars;
+    int32_t coins;
+    std::vector<std::pair<std::string, int32_t>> entries;
+
+    explicit AchievementSnapshot(const AchievementSaveData& data)
+        : cheated(data.cheated), capStars(data.capStars), coins(data.coins) {
+        entries.reserve(std::size(data.entries));
+        for (const auto& entry : data.entries) {
+            if (entry.id != nullptr) {
+                entries.emplace_back(entry.id, entry.progress);
+            }
+        }
+    }
+
+    json Serialize() const {
+        json progress = json::array();
+        for (const auto& [id, count] : entries) {
+            progress.push_back({{"id", id}, {"progress", count}});
+        }
+        return {{"cheated", cheated}, {"capStars", capStars}, {"coins", coins}, {"entries", std::move(progress)}};
+    }
+};
+
+// The game thread owns the live save. This worker receives only owned
+// snapshots and merges them into the last committed slot on disk.
+class AchievementSaveWriter {
+  public:
+    AchievementSaveWriter() : worker([this] { Run(); }) {
+    }
+
+    ~AchievementSaveWriter() {
+        {
+            std::lock_guard lock(mutex);
+            stopping = true;
+        }
+        changed.notify_all();
+        worker.join();
+    }
+
+    void Enqueue(int32_t fileIndex, AchievementSnapshot snapshot) {
+        {
+            std::lock_guard lock(mutex);
+            pending[fileIndex] = std::move(snapshot);
+        }
+        changed.notify_all();
+    }
+
+    void Flush() {
+        std::unique_lock lock(mutex);
+        changed.wait(lock, [this] { return !writing && !HasPending(); });
+    }
+
+  private:
+    bool HasPending() const {
+        return std::any_of(pending.begin(), pending.end(), [](const auto& item) { return item.has_value(); });
+    }
+
+    void Run() {
+        std::unique_lock lock(mutex);
+        while (true) {
+            changed.wait(lock, [this] { return stopping || HasPending(); });
+            if (!HasPending()) {
+                return;
+            }
+            const auto next = std::find_if(pending.begin(), pending.end(), [](const auto& item) {
+                return item.has_value();
+            });
+            const auto fileIndex = static_cast<int32_t>(next - pending.begin());
+            AchievementSnapshot snapshot = std::move(**next);
+            next->reset();
+            writing = true;
+            lock.unlock();
+            try {
+                WriteAchievements(fileIndex, snapshot.Serialize());
+            } catch (const std::exception& error) {
+                SPDLOG_ERROR("Failed to persist achievements for save slot {}: {}", fileIndex, error.what());
+            }
+            lock.lock();
+            writing = false;
+            changed.notify_all();
+        }
+    }
+
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::array<std::optional<AchievementSnapshot>, NUM_SAVE_FILES> pending;
+    bool writing = false;
+    bool stopping = false;
+    std::thread worker;
+};
+
+AchievementSaveWriter* AchievementWrites() {
+    static const auto writer = []() -> std::unique_ptr<AchievementSaveWriter> {
+        try {
+            return std::make_unique<AchievementSaveWriter>();
+        } catch (const std::system_error& error) {
+            SPDLOG_WARN("Could not start achievement save worker: {}", error.what());
+            return {};
+        }
+    }();
+    return writer.get();
+}
+#endif
+
+} // namespace
+
 extern "C" {
 void RestoreMainMenuData(int32_t srcSlot) {
     int32_t destSlot = srcSlot ^ 1;
@@ -57,6 +206,8 @@ void RestoreSaveFileData(int32_t fileIndex, int32_t srcSlot) {
 }
 
 void SaveFileDoSave(int32_t fileIndex) {
+    // An earlier unlock must finish before this authoritative slot rewrite.
+    SaveFileFinishAchievementWrites();
     std::ofstream file(SavesPath() / ("save_" + std::to_string(fileIndex) + ".json"), std::ios::out);
     if (!file.is_open()) {
         return;
@@ -68,34 +219,26 @@ void SaveFileDoSave(int32_t fileIndex) {
     file.close();
 }
 
-// Rewrite only the achievement block of an existing save file. Used when an
-// achievement unlocks, so it is kept without committing game progress the
-// player has not chosen to save yet.
 void SaveFileSaveAchievements(int32_t fileIndex) {
-    fs::path filepath = SavesPath() / ("save_" + std::to_string(fileIndex) + ".json");
-    if (!fs::exists(filepath)) {
+    if (fileIndex < 0 || fileIndex >= NUM_SAVE_FILES) {
         return;
     }
-
-    json j;
-    try {
-        std::ifstream in(filepath, std::ios::in);
-        if (!in.is_open()) {
-            return;
-        }
-        in >> j;
-    } catch (const std::exception& e) {
-        SPDLOG_ERROR("Failed to read save file {} for achievement update: {}", filepath.string(), e.what());
+    const auto& data = gSaveBuffer.files[fileIndex][0].shipSaveData.achievementSaveData;
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+    if (auto* writer = AchievementWrites()) {
+        writer->Enqueue(fileIndex, AchievementSnapshot(data));
         return;
     }
+#endif
+    WriteAchievementsSafely(fileIndex, data);
+}
 
-    j["shipSaveData"]["achievementSaveData"] = gSaveBuffer.files[fileIndex][0].shipSaveData.achievementSaveData;
-
-    std::ofstream out(filepath, std::ios::out);
-    if (!out.is_open()) {
-        return;
+void SaveFileFinishAchievementWrites(void) {
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+    if (auto* writer = AchievementWrites()) {
+        writer->Flush();
     }
-    out << j.dump(1);
+#endif
 }
 
 // default.sav is the base game's, so a romhack never migrates it into its own saves.
@@ -116,6 +259,7 @@ static void MirrorSavesToBackupSlots(void) {
 }
 
 void SaveFileLoadAll(void) {
+    SaveFileFinishAchievementWrites();
     auto oldSave = Ship::Context::GetPathRelativeToAppDirectory("default.sav");
     if (ShouldLoadOldSaveFile()) {
         for (int32_t fileIndex = 0; fileIndex < NUM_SAVE_FILES; fileIndex++) {

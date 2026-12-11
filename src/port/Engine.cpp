@@ -94,6 +94,7 @@
 #include "port/romhack/Romhack.h"
 #include "port/ModRules.h"
 #include "port/features/Features.h"
+#include "port/data/Saves.h"
 #include "port/audio/ModSound.h"
 
 #include <ship/log/Logger.h>
@@ -1919,6 +1920,7 @@ void GameEngine::Create(int argc, char* argv[]) {
 }
 
 void GameEngine::Destroy() {
+    SaveFileFinishAchievementWrites();
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
     if (sCcmTexturePrefetchEnabled) {
         ShipCompat::GetResourceManager()->StopCcmTexturePrefetch();

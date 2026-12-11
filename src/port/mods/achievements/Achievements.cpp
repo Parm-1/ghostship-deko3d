@@ -357,10 +357,6 @@ void Achievements_Init() {
             const uint32_t starFlags = save_file_get_star_flags(slot, gCurrCourseNum - 1);
             const uint32_t starIndex = (ev->object->oBehParams) >> 24 & 0x1F;
             const bool grandStar = (ev->object->oInteractionSubtype & 0x800) != 0;
-            SPDLOG_INFO("Star Collected: course {}, star index {}, currActNum {}, star flags {:08b}", gCurrCourseNum,
-                        starIndex, gCurrActNum, starFlags);
-            SPDLOG_INFO("Collected already? {}\nGrand Star? {}", (starFlags & (1 << starIndex)) != 0, grandStar);
-
             const bool newStar = !(starFlags & (1 << starIndex)) && !grandStar;
             if (newStar) {
                 Achievement_ProgressByCategory(AchievementCategory::Stars, 1);
@@ -377,15 +373,6 @@ void Achievements_Init() {
                 Achievement_Progress("Get6MainStars");
             }
 
-            SPDLOG_INFO(
-                "TOTAL STARS:\nFLOOR 1: {}\nBASEMENT: {}\nFLOOR 2: {}\nCOURSE STARS: {}\nCASTLE STARS: {}\nALL "
-                "STARS: {}",
-                save_file_get_total_star_count(slot, COURSE_NUM_TO_INDEX(COURSE_BOB), COURSE_NUM_TO_INDEX(COURSE_BBH)),
-                save_file_get_total_star_count(slot, COURSE_NUM_TO_INDEX(COURSE_HMC), COURSE_NUM_TO_INDEX(COURSE_DDD)),
-                save_file_get_total_star_count(slot, COURSE_NUM_TO_INDEX(COURSE_SL), COURSE_NUM_TO_INDEX(COURSE_RR)),
-                save_file_get_total_star_count(slot, COURSE_NUM_TO_INDEX(COURSE_BOB), COURSE_NUM_TO_INDEX(COURSE_RR)),
-                save_file_get_course_star_count(slot, COURSE_NUM_TO_INDEX(COURSE_NONE)),
-                save_file_get_total_star_count(slot, COURSE_NUM_TO_INDEX(COURSE_MIN), COURSE_NUM_TO_INDEX(COURSE_MAX)));
             const bool newMainCourseStar = newStar && COURSE_IS_MAIN_COURSE(gCurrCourseNum);
             const bool newCastleStar = newStar && !COURSE_IS_MAIN_COURSE(gCurrCourseNum);
             auto newStarIn = [&](int16_t minCourse, int16_t maxCourse) {
