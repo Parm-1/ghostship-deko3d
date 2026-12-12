@@ -10,6 +10,7 @@ from pathlib import Path
 HEADER = struct.Struct("<8sIIQ")
 PROGRAM = struct.Struct("<7QIHBB5QII5QII")
 DKSH = struct.Struct("<6I")
+DKSH_PROGRAM = struct.Struct("<5I")
 
 
 def sha(data):
@@ -39,13 +40,20 @@ def capture(trace, cache):
         for role, start in enumerate((11, 18)):
             key, *_, size, flags = row[start:start + 7]
             name = f"{key:016x}.dksh"
-            if name not in cache or size < DKSH.size or flags & ~127 or not flags & (4 | 32):
+            if name not in cache or size < DKSH.size or flags & ~255 or not flags & (4 | 32 | 128):
                 raise ValueError(f"Missing or invalid captured stage {name}")
             data = cache[name]
             magic, header, control, code, program_offset, count = DKSH.unpack_from(data)
-            if not (magic == 0x48534B44 and DKSH.size <= header <= program_offset < control
-                    and count > 0 and code > 0 and len(data) == size == control + code):
-                raise ValueError(f"Invalid DKSH {name}")
+            if not (magic == 0x48534B44 and header == DKSH.size and control == 256
+                    and header <= program_offset <= control - 64 and program_offset % 4 == 0
+                    and count == 1 and code > 0 and code % 256 == 0
+                    and code <= 32 * 1024 * 1024 - 256 and len(data) == size == control + code):
+                raise ValueError(f"Invalid DKSH header {name}")
+            kind, entry, registers, constants, constant_bytes = DKSH_PROGRAM.unpack_from(data, program_offset)
+            if not (kind == role and entry % 16 == 0 and entry + 88 <= code
+                    and 4 <= registers <= 255 and constants % 256 == 0
+                    and constants + constant_bytes <= code):
+                raise ValueError(f"Invalid DKSH program {name}")
             stages.append((key, role, data))
         yield (id0, id1), stages
 
@@ -103,7 +111,11 @@ def build(manifest_path):
     lines.extend(f"    {{ 0x{a:016x}ULL, 0x{b:016x}ULL, {indices[v]}, {indices[f]} }},"
                  for (a, b), (v, f) in sorted(programs.items()))
     lines.extend(("};", ""))
-    report = {"programs": len(programs), "stages": len(stages), "payload_bytes": len(payload),
+    program_stages = {
+        f"{a:016x}:{b:016x}": [{"key": f"{key:016x}", "size": len(stages[key][1])} for key in pair]
+        for (a, b), pair in sorted(programs.items())
+    }
+    report = {"program_stages": program_stages, "programs": len(programs), "stages": len(stages), "payload_bytes": len(payload),
               "routes": coverage, "renderer_contract_sha256": renderer,
               "manifest_sha256": sha(manifest_path.read_bytes())}
     return "\n".join(lines), json.dumps(report, indent=2, sort_keys=True) + "\n"

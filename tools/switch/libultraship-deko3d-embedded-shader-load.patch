@@ -1,0 +1,20 @@
+diff --git a/src/fast/backends/gfx_deko3d.cpp b/src/fast/backends/gfx_deko3d.cpp
+index edcd4167..b3df11be 100644
+--- a/src/fast/backends/gfx_deko3d.cpp
++++ b/src/fast/backends/gfx_deko3d.cpp
+@@ -426,0 +427 @@ enum ShaderCacheFlags : uint32_t {
++    ShaderCacheEmbedded = 128,
+@@ -856,7 +857 @@ class ShaderCompiler {
+-        const std::string path = CachePath(key);
+-        const uint64_t diskStart = sample ? armGetSystemTick() : 0;
+-        uint32_t flags = 0;
+-        auto bytes = ReadShaderCache(path, mBulkRead, flags);
+-        if (bytes.size() != expected.size() || memcmp(bytes.data(), expected.data(), expected.size()) != 0) {
+-            return {};
+-        }
++        std::vector<uint8_t> bytes(expected.begin(), expected.end());
+@@ -865,2 +860,2 @@ class ShaderCompiler {
+-            *sample = { key, finish - start, diskStart - start, finish - diskStart, 0,
+-                        static_cast<uint32_t>(bytes.size()), flags | ShaderCacheHit | ShaderCachePrepared };
++            *sample = { key, finish - start, 0, 0, 0, static_cast<uint32_t>(bytes.size()),
++                        ShaderCachePrepared | ShaderCacheEmbedded };
