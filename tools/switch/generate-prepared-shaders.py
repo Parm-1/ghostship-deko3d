@@ -95,7 +95,7 @@ def capture(trace, cache):
 def build(manifest_path):
     manifest = json.loads(manifest_path.read_text())
     root = manifest_path.parent
-    stages, programs, coverage = {}, {}, {}
+    stages, programs, coverage, rendered_areas = {}, {}, {}, {}
     if manifest.get("format") != 1 or not manifest["captures"]:
         raise ValueError("Expected a nonempty capture manifest with format 1")
     renderer = manifest["renderer_contract_sha256"]
@@ -114,6 +114,7 @@ def build(manifest_path):
             areas = run["rendered_areas"]
             checked_bytes(root / areas["phase"], areas["phase_sha256"])
             checked_bytes(root / areas["receipt"], areas["receipt_sha256"])
+            rendered_areas[route] = areas["sequence"]
         cache = {name: checked_bytes(root / run["cache"] / name, digest)
                  for name, digest in run["stages"].items()}
         found = set()
@@ -173,6 +174,8 @@ def build(manifest_path):
     report = {"imgui_included": IMGUI_PROGRAM in programs, "program_stages": program_stages, "programs": len(programs), "stages": len(stages), "payload_bytes": len(payload),
               "routes": coverage, "renderer_contract_sha256": renderer,
               "manifest_sha256": sha(manifest_path.read_bytes())}
+    if rendered_areas:
+        report["rendered_areas"] = rendered_areas
     return "\n".join(lines), json.dumps(report, indent=2, sort_keys=True) + "\n"
 
 

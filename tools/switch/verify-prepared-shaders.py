@@ -6,6 +6,7 @@ import runpy
 from pathlib import Path
 
 FORMAT = runpy.run_path(str(Path(__file__).with_name("generate-prepared-shaders.py")))
+RECORDER = runpy.run_path(str(Path(__file__).with_name("record-shader-capture.py")))
 HEADER = FORMAT["HEADER"]
 PROGRAM = FORMAT["PROGRAM"]
 IMGUI_PROGRAM = FORMAT["IMGUI_PROGRAM"]
@@ -58,6 +59,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     report = json.loads(args.bundle_report.read_text())
     expected = set(report["routes"][args.route])
+    areas = report.get("rendered_areas", {}).get(args.route)
+    if areas:
+        RECORDER["rendered_area_sequence"](args.trace.parent, [tuple(pair) for pair in areas], args.trace.parent)
     if report.get("imgui_included", False):
         expected.add("ffffffffffffffff:ffffffffffffffff")
     result = verify(args.trace, expected, report["program_stages"])

@@ -56,7 +56,9 @@ empty and embedded lookup enabled. Use
 `tools/switch/verify-prepared-shaders.py` with the witness, bundle report
 and route name. It reports missing expected programs, unexpected programs,
 runtime compilation and built-in stages that did not use prepared bytes.
-The recorder assumes the runner independently confirmed the route.
+If the bundle report specifies a rendered area sequence for that route, the
+verifier also requires the sequence in the prepared replay's area and phase
+witnesses. Other routes rely on the runner to confirm where it went.
 
 ImGui uses a reserved program ID in the same table. Current captures include
 its startup witness, which is sufficient to associate the two stage files
