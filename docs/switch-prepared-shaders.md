@@ -30,6 +30,10 @@ checks the build against the capture's pins and refreshes the backend
 and generated include hashes. The Switch build should report
 `deko3d prepared shader inputs verified`.
 
+For a prepared package, include the `render96-builtin-shader-ready.on`
+marker beside the NRO. Discovery runs omit this marker and clear their
+isolated disk shader cache before launch.
+
 With the prepared lookup enabled, matching built-in programs use the
 embedded bytes without first opening the disk cache. Programs absent
 from the table and custom shaders continue through the normal renderer
