@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20 FATAL_ERROR)
 
 # Set the project version and language
-project(Ghostship VERSION 3.1.0 LANGUAGES C CXX ASM)
+project(Ghostship VERSION 3.2.0 LANGUAGES C CXX ASM)
 include(FetchContent)
 
 set(LIBULTRASHIP_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libultraship")

@@ -11,7 +11,7 @@ A Nintendo Switch fork of [HarbourMasters' Ghostship](https://github.com/Harbour
 3. Open `Ghostship.nro` from full-memory Homebrew Menu. If you use title takeover, hold **R** while launching an installed game to open Homebrew Menu.
 4. To move an existing save, copy the `saves/` directory from a compatible Ghostship 3.0.0 install into the new folder before playing.
 
-The 3.1.0 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and an expanded embedded set of prepared shaders. Your existing compatible 3.0 `sm64.o2r` works with 3.1.0.
+The 3.2.0 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and an expanded embedded set of prepared shaders. Existing compatible 3.0 and 3.1 game archives work with 3.2.0.
 
 ## Optional HD textures
 

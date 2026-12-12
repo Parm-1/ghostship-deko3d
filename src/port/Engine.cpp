@@ -281,8 +281,8 @@ OTRVersion DetectOTRVersion(std::string fileName) {
 }
 
 bool VerifyArchiveVersion(OTRVersion version) {
-    // Fork 3.1 retains the upstream 3.0 asset format and desktop extractor.
-    if (version.major == 3 && version.minor == 0) {
+    // These fork releases retain the upstream 3.0 asset format.
+    if (version.major == 3 && (version.minor == 0 || version.minor == 1)) {
         return true;
     }
     return version.major == gBuildVersionMajor && version.minor == gBuildVersionMinor;
