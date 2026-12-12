@@ -25,6 +25,11 @@ def checked_bytes(path, digest):
     return data
 
 
+def paths_alias(left, right):
+    return (left.resolve() == right.resolve()
+            or (left.exists() and right.exists() and left.samefile(right)))
+
+
 def repin_inputs(inputs, capture_inputs, include, renderer_digest):
     """Keep every CMake shader dependency pin except the two generated inputs."""
     current = inputs.read_text()
@@ -177,6 +182,14 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if bool(args.cmake_inputs) != bool(args.capture_contract):
         parser.error("--cmake-inputs and --capture-contract must be supplied together")
+    outputs = [args.include, args.report]
+    protected = [args.manifest]
+    if args.cmake_inputs:
+        outputs.append(args.cmake_inputs)
+        protected.extend((args.capture_contract, args.cmake_inputs.with_name("gfx_deko3d.cpp")))
+    for index, output in enumerate(outputs):
+        if any(paths_alias(output, other) for other in protected + outputs[:index]):
+            parser.error(f"Output path aliases another input or output: {output}")
     include, report = build(args.manifest)
     if args.cmake_inputs:
         if args.include.resolve() != args.cmake_inputs.with_name("deko3d_builtin_ready_data.inc").resolve():
