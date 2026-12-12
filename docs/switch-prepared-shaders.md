@@ -5,6 +5,11 @@ stage binaries into a deterministic table. Shader variants belong to the
 renderer and can appear in many levels. Keep route coverage separate
 from the number of unique programs and from the binary payload size.
 
+To build with the checked-in bundle, run
+`tools/switch/prepare-libultraship.sh "$PWD/build-switch-deko3d-lus" deko3d prepared`
+and use that source directory in the [Switch build](switch-build.md). This
+recreates the renderer, embedded loader, bundle and shader input pins.
+
 `tools/switch/generate-prepared-shaders.py` accepts a format 1 JSON
 manifest with a `renderer_contract_sha256` and a nonempty `captures` array.
 Each capture records a unique `route`, its `renderer_contract_sha256`,

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -lt 1 || $# -gt 3 || -z $1 ]]; then
-    echo "Usage: $0 <new libultraship directory> [opengl|deko3d] [trace]" >&2
+    echo "Usage: $0 <new libultraship directory> [opengl|deko3d] [trace|prepared]" >&2
     exit 2
 fi
 
@@ -12,8 +12,13 @@ if [[ $mode != opengl && $mode != deko3d ]]; then
     exit 2
 fi
 
-if [[ $# == 3 && $3 != trace ]]; then
+if [[ $# == 3 && $3 != trace && $3 != prepared ]]; then
     echo "Unknown Switch build overlay: $3" >&2
+    exit 2
+fi
+
+if [[ ${3:-} == prepared && $mode != deko3d ]]; then
+    echo "The prepared shader bundle requires deko3d" >&2
     exit 2
 fi
 
@@ -34,27 +39,36 @@ trap 'rm -rf -- "$staging"' EXIT
 
 git init --quiet "$staging"
 git -C "$staging" config core.autocrlf false
-git -C "$staging" fetch --quiet --depth=1 https://github.com/Kenix3/libultraship.git "$baseline"
-git -C "$staging" checkout --quiet --detach "$baseline"
-git -C "$staging" apply --index "$recipe_dir/libultraship-switch-platform.patch"
-if [[ $mode == deko3d ]]; then
-    git -C "$staging" fetch --quiet --depth=1 https://github.com/MintCarasique/libultraship-nx.git "$donor"
-    git -C "$staging" restore --source="$donor" --staged --worktree -- \
-        extern/uam \
-        include/fast/backends/gfx_deko3d.h \
-        src/fast/backends/gfx_deko3d.cpp
-    git -C "$staging" apply --index "$patch"
-fi
-git -C "$staging" apply --index "$recipe_dir/libultraship-combiner-key.patch"
-if [[ $mode == deko3d ]]; then
-    git -C "$staging" apply --index "$recipe_dir/libultraship-deko3d-fast3d.patch"
-    if [[ ${3:-} != trace ]]; then
-        git -C "$staging" apply --index "$recipe_dir/libultraship-deko3d-release.patch"
+if [[ ${3:-} == prepared ]]; then
+    baseline=5d84a21101872f348a4ca67efde8606410befffe
+    git -C "$staging" fetch --quiet --depth=1 https://github.com/Parm-1/libultraship.git "$baseline"
+    git -C "$staging" checkout --quiet --detach "$baseline"
+    git -C "$staging" apply --index "$recipe_dir/libultraship-deko3d-texture-residency.patch"
+    git -C "$staging" apply --index --unidiff-zero "$recipe_dir/libultraship-deko3d-embedded-shader-load.patch"
+    git -C "$staging" apply --index --unidiff-zero "$recipe_dir/libultraship-deko3d-prepared-bundle.patch"
+else
+    git -C "$staging" fetch --quiet --depth=1 https://github.com/Kenix3/libultraship.git "$baseline"
+    git -C "$staging" checkout --quiet --detach "$baseline"
+    git -C "$staging" apply --index "$recipe_dir/libultraship-switch-platform.patch"
+    if [[ $mode == deko3d ]]; then
+        git -C "$staging" fetch --quiet --depth=1 https://github.com/MintCarasique/libultraship-nx.git "$donor"
+        git -C "$staging" restore --source="$donor" --staged --worktree -- \
+            extern/uam \
+            include/fast/backends/gfx_deko3d.h \
+            src/fast/backends/gfx_deko3d.cpp
+        git -C "$staging" apply --index "$patch"
     fi
-fi
-if [[ ${3:-} == trace ]]; then
-    git -C "$staging" apply --index "$recipe_dir/libultraship-switch-trace.patch"
-    git -C "$staging" apply --index "$recipe_dir/libultraship-$mode-trace.patch"
+    git -C "$staging" apply --index "$recipe_dir/libultraship-combiner-key.patch"
+    if [[ $mode == deko3d ]]; then
+        git -C "$staging" apply --index "$recipe_dir/libultraship-deko3d-fast3d.patch"
+        if [[ ${3:-} != trace ]]; then
+            git -C "$staging" apply --index "$recipe_dir/libultraship-deko3d-release.patch"
+        fi
+    fi
+    if [[ ${3:-} == trace ]]; then
+        git -C "$staging" apply --index "$recipe_dir/libultraship-switch-trace.patch"
+        git -C "$staging" apply --index "$recipe_dir/libultraship-$mode-trace.patch"
+    fi
 fi
 git -C "$staging" diff --exit-code
 
