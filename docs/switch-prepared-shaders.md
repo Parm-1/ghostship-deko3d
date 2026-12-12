@@ -18,12 +18,15 @@ responsible for establishing that identity from the built executable.
 Pass `--include` and `--report` to select output paths. The generator
 validates captured built-in program mappings and stage bytes, rejects
 conflicts, and emits a sorted program table and per-route coverage.
-Use `git apply --unidiff-zero` to apply the 3.3 embedded-shader-load patch after preparing the release
-LibUltraShip renderer. Install the generated include as
-`src/fast/backends/deko3d_builtin_ready_data.inc` and refresh that file's
-and the patched backend's hashes in the prepared-shader CMake inputs.
-Keep the template, Prism and other dependency pins. The Switch build
-should report that prepared shader inputs verified.
+Use `git apply --unidiff-zero` to apply the 3.3 embedded-shader-load patch
+to Switch LibUltraShip revision `0b87041860689dccfa97e03131005e2ef5519375`.
+For a capture made with this loader revision, pass its CMake inputs as
+`--capture-contract` and the build's `deko3d_builtin_ready_inputs.cmake`
+as `--cmake-inputs`. Point `--include` at
+`deko3d_builtin_ready_data.inc` in that same directory. The generator
+checks the build against the capture's pins and refreshes the backend
+and generated include hashes. The Switch build should report
+`deko3d prepared shader inputs verified`.
 
 With the prepared lookup enabled, matching built-in programs use the
 embedded bytes without first opening the disk cache. Programs absent
@@ -46,9 +49,19 @@ empty and embedded lookup enabled. Use
 and route name. It reports missing expected programs, unexpected programs,
 runtime compilation and built-in stages that did not use prepared bytes.
 The recorder assumes the runner independently confirmed the route.
+
+ImGui uses a reserved program ID in the same table. Current captures include
+its startup witness, which is sufficient to associate the two stage files
+with ImGui. When using a capture
+from before its startup receipt was available, add an optional `imgui`
+record containing the renderer `backend` path and its `sha256` to a
+capture with the two resulting disk stages. The generator derives the
+keys from the exact backend cache tag and GLSL sources and checks the
+stage binaries against the same DKSH rules as Fast3D. The new backend
+retains the ImGui receipt if its shaders load before tracing starts.
 The verifier checks only the Fast3D program creations covered by the
-current witness. Fixed backend shaders outside draw slots need their own
-observations before making all-startup compilation claims.
+current witness and the separately identified ImGui startup receipt. CRT uses
+its existing built-in shader.
 
 Run `list-stock-shader-routes.py` on the application source for the
 stock level and area inventory. Scene Selection provides level entry

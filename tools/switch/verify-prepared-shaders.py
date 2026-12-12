@@ -8,6 +8,7 @@ from pathlib import Path
 FORMAT = runpy.run_path(str(Path(__file__).with_name("generate-prepared-shaders.py")))
 HEADER = FORMAT["HEADER"]
 PROGRAM = FORMAT["PROGRAM"]
+IMGUI_PROGRAM = FORMAT["IMGUI_PROGRAM"]
 
 
 def verify(trace, required, program_stages):
@@ -21,13 +22,15 @@ def verify(trace, required, program_stages):
     expected = set(required)
     seen, missed = set(), []
     custom = 0
+    fixed = 0
     for row in PROGRAM.iter_unpack(body):
         id0, id1, _, _, build_vs, build_fs, _, _, slot, case, valid = row[:11]
-        if case not in (0, 1) or valid != 1 or slot == 65535:
+        if case not in (0, 1) or valid != 1 or (slot == 65535 and (id0, id1) != IMGUI_PROGRAM):
             raise ValueError("Overflow, invalid program, or unsupported capture mode")
         if (id1 >> 25) & 0xFFFF != 0xFFFF:
             custom += 1
             continue
+        fixed += (id0, id1) == IMGUI_PROGRAM
         program = f"{id0:016x}:{id1:016x}"
         seen.add(program)
         for role, (stage, start) in enumerate((("vertex", 11), ("fragment", 18))):
@@ -42,7 +45,7 @@ def verify(trace, required, program_stages):
                     raise ValueError(f"Embedded stage does not match the generated table for {program}")
             else:
                 missed.append({"program": program, "stage": stage, "key": f"{key:016x}", "flags": flags})
-    return {"observed_builtin_programs": len(seen), "custom_program_creations": custom,
+    return {"observed_builtin_programs": len(seen), "imgui_program_creations": fixed, "custom_program_creations": custom,
             "unobserved_expected_programs": sorted(expected - seen),
             "unexpected_programs": sorted(seen - expected), "unprepared_stages": missed}
 
@@ -54,7 +57,10 @@ if __name__ == "__main__":
     parser.add_argument("--route", required=True)
     args = parser.parse_args()
     report = json.loads(args.bundle_report.read_text())
-    result = verify(args.trace, report["routes"][args.route], report["program_stages"])
+    expected = set(report["routes"][args.route])
+    if report.get("imgui_included", False):
+        expected.add("ffffffffffffffff:ffffffffffffffff")
+    result = verify(args.trace, expected, report["program_stages"])
     print(json.dumps(result, indent=2))
     if not result["observed_builtin_programs"] or any(result[k] for k in
             ("unobserved_expected_programs", "unexpected_programs", "unprepared_stages")):

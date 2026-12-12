@@ -1,10 +1,17 @@
 diff --git a/src/fast/backends/gfx_deko3d.cpp b/src/fast/backends/gfx_deko3d.cpp
-index edcd4167..b3df11be 100644
+index edcd4167..56e1e9ad 100644
 --- a/src/fast/backends/gfx_deko3d.cpp
 +++ b/src/fast/backends/gfx_deko3d.cpp
 @@ -426,0 +427 @@ enum ShaderCacheFlags : uint32_t {
 +    ShaderCacheEmbedded = 128,
-@@ -856,7 +857 @@ class ShaderCompiler {
+@@ -625,0 +627,2 @@ static_assert(sizeof(ShaderCacheSample) == 160);
++constexpr uint64_t kImGuiWitnessId = UINT64_MAX;
++ShaderCacheSample earlyImGuiSample{};
+@@ -635 +638,2 @@ ShaderCacheSample* BeginShaderCacheSample(uint64_t id0, uint64_t id1, bool bulk)
+-    if (shaderCacheOutput < 0 || shaderCacheOverflow || !gPhaseWitnessEnabled || gPhaseWitnessSlot == PhaseNoSlot) {
++    if (shaderCacheOutput < 0 || shaderCacheOverflow || !gPhaseWitnessEnabled ||
++        (gPhaseWitnessSlot == PhaseNoSlot && id0 != kImGuiWitnessId)) {
+@@ -856,7 +860 @@ class ShaderCompiler {
 -        const std::string path = CachePath(key);
 -        const uint64_t diskStart = sample ? armGetSystemTick() : 0;
 -        uint32_t flags = 0;
@@ -13,8 +20,59 @@ index edcd4167..b3df11be 100644
 -            return {};
 -        }
 +        std::vector<uint8_t> bytes(expected.begin(), expected.end());
-@@ -865,2 +860,2 @@ class ShaderCompiler {
+@@ -865,2 +863,2 @@ class ShaderCompiler {
 -            *sample = { key, finish - start, diskStart - start, finish - diskStart, 0,
 -                        static_cast<uint32_t>(bytes.size()), flags | ShaderCacheHit | ShaderCachePrepared };
 +            *sample = { key, finish - start, 0, 0, 0, static_cast<uint32_t>(bytes.size()),
 +                        ShaderCachePrepared | ShaderCacheEmbedded };
+@@ -1158,0 +1157,5 @@ void ShaderCacheWitnessStart() {
++    if (shaderCacheOutput >= 0 && earlyImGuiSample.id0 == kImGuiWitnessId) {
++        CommitShaderCacheBytes(&earlyImGuiSample, sizeof(earlyImGuiSample));
++        ++shaderCacheCount;
++        earlyImGuiSample = {};
++    }
+@@ -3071,2 +3074,35 @@ struct GfxRenderingAPIDeko3d::Impl {
+-        auto vsBin = compiler.Get(uam::Stage::Vertex, kImGuiVs);
+-        auto fsBin = compiler.Get(uam::Stage::Fragment, kImGuiFs);
++#ifdef GHOSTSHIP_SWITCH_TRACE
++        ShaderCacheSample* const sample = nullptr;
++#else
++        auto* sample = BeginShaderCacheSample(kImGuiWitnessId, kImGuiWitnessId, compiler.BulkReadEnabled());
++        if (!sample && !gPhaseWitnessEnabled) {
++            earlyImGuiSample = {};
++            earlyImGuiSample.id0 = earlyImGuiSample.id1 = kImGuiWitnessId;
++            earlyImGuiSample.startTick = armGetSystemTick();
++            earlyImGuiSample.slot = PhaseNoSlot;
++            earlyImGuiSample.cacheCase = compiler.BulkReadEnabled();
++            sample = &earlyImGuiSample;
++        }
++#endif
++        std::vector<uint8_t> vsBin, fsBin;
++#ifdef GHOSTSHIP_BUILTIN_SHADER_READY
++        if (auto binaries = ReadPreparedBuiltinProgram(compiler, {UINT64_MAX, UINT64_MAX}, false,
++                                                       sample ? &sample->vertex : nullptr,
++                                                       sample ? &sample->fragment : nullptr)) {
++            vsBin = std::move(binaries->vertex);
++            fsBin = std::move(binaries->fragment);
++        }
++#endif
++        if (vsBin.empty() || fsBin.empty()) {
++            const uint64_t getStart = sample ? armGetSystemTick() : 0;
++            vsBin = compiler.Get(uam::Stage::Vertex, kImGuiVs, sample ? &sample->vertex : nullptr);
++            const uint64_t fragmentStart = sample ? armGetSystemTick() : 0;
++            fsBin = compiler.Get(uam::Stage::Fragment, kImGuiFs, sample ? &sample->fragment : nullptr);
++            if (sample) {
++                sample->vertex.getTicks = fragmentStart - getStart;
++                sample->fragment.getTicks = armGetSystemTick() - fragmentStart;
++                sample->vertex.bytes = static_cast<uint32_t>(vsBin.size());
++                sample->fragment.bytes = static_cast<uint32_t>(fsBin.size());
++            }
++        }
++        const uint64_t loadStart = sample ? armGetSystemTick() : 0;
+@@ -3074,0 +3111,6 @@ struct GfxRenderingAPIDeko3d::Impl {
++        if (sample) {
++            const uint64_t finish = armGetSystemTick();
++            sample->loadTicks = finish - loadStart;
++            sample->totalTicks = finish - sample->startTick;
++            sample->valid = imguiProg.valid;
++        }
