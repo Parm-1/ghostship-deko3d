@@ -20,6 +20,8 @@ validates captured built-in program mappings and stage bytes, rejects
 conflicts, and emits a sorted program table and per-route coverage.
 Use `git apply --unidiff-zero` to apply the 3.3 embedded-shader-load patch
 to Switch LibUltraShip revision `0b87041860689dccfa97e03131005e2ef5519375`.
+Reproduce its source from [the 3.1 renderer](https://github.com/Parm-1/libultraship/tree/5d84a21101872f348a4ca67efde8606410befffe)
+by first applying `tools/switch/libultraship-deko3d-texture-residency.patch`.
 For a capture made with this loader revision, pass its CMake inputs as
 `--capture-contract` and the build's `deko3d_builtin_ready_inputs.cmake`
 as `--cmake-inputs`. Point `--include` at
