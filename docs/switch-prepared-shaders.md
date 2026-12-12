@@ -45,6 +45,12 @@ unexpected installed executable. Capture from an empty disk shader cache
 with the embedded lookup disabled to collect newly compiled stage files.
 Keep the matching game and asset inputs in the run receipt.
 
+For an alternate-area replay, repeat `--area LEVEL:AREA` in visit order with
+numeric game IDs. This checks `shader-area-receipt.tsv` from the capture app
+against successful renderer slots in its phase witness. An area receipt is
+a tab-separated level ID, area ID and render push number emitted after
+geometry traversal. The recorder pins both witness files in the manifest.
+
 For bundle validation, start a fresh profile with the disk shader cache
 empty and embedded lookup enabled. Use
 `tools/switch/verify-prepared-shaders.py` with the witness, bundle report

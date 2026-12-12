@@ -110,6 +110,10 @@ def build(manifest_path):
         if not route or route in coverage:
             raise ValueError(f"Invalid or duplicate route {route!r}")
         trace = checked_bytes(root / run["trace"], run["sha256"])
+        if "rendered_areas" in run:
+            areas = run["rendered_areas"]
+            checked_bytes(root / areas["phase"], areas["phase_sha256"])
+            checked_bytes(root / areas["receipt"], areas["receipt_sha256"])
         cache = {name: checked_bytes(root / run["cache"] / name, digest)
                  for name, digest in run["stages"].items()}
         found = set()
