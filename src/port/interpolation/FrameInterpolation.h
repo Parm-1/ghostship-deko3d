@@ -23,10 +23,11 @@ struct FrameInterpolationResult {
     std::unordered_map<Mtx*, MtxF> mtx;
     std::unordered_map<Gfx*, Gfx*> dl;
 #endif
-#ifdef GHOSTSHIP_SWITCH_TRACE
-    bool isKeyFrame = false;
-#elif defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D)
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
     bool usedOwnedSnowSource = false;
+#endif
+#if defined(GHOSTSHIP_SWITCH_TRACE) || (defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D))
+    bool isKeyFrame = false;
 #endif
 };
 

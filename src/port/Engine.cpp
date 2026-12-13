@@ -752,6 +752,14 @@ static void ReportLoad(const std::shared_ptr<Ship::ScriptLoader>& scripts) {
 namespace {
 enum class StarPrefetchRoute { Idle, Selector, Transit, Course, Retired };
 StarPrefetchRoute sStarPrefetchRoute = StarPrefetchRoute::Idle;
+StarPrefetchRoute sBobIngressRoute = StarPrefetchRoute::Idle;
+
+void RetireBobIngressTexturePrefetch() {
+    if (sBobIngressRoute != StarPrefetchRoute::Idle && sBobIngressRoute != StarPrefetchRoute::Retired) {
+        sBobIngressRoute = StarPrefetchRoute::Retired;
+        ShipCompat::GetResourceManager()->RetireBobIngressTexturePrefetch();
+    }
+}
 
 void RetireStarTexturePrefetch(const char* reason) {
     if (sStarPrefetchRoute == StarPrefetchRoute::Idle || sStarPrefetchRoute == StarPrefetchRoute::Retired) {
@@ -849,6 +857,17 @@ extern "C" void StarTexturePrefetchOnActSelect(int16_t level) {
     if (!renderer || std::string_view(renderer->GetName()) != "deko3d") {
         return;
     }
+    if (sBobIngressRoute == StarPrefetchRoute::Idle) {
+        if (auto* marker = std::fopen("./bob-ingress-texture-prefetch.on", "rb")) {
+            std::fclose(marker);
+            static constexpr Ship::ResourceManager::RawPrefetchEntry ingressEntries[] = {
+#include "BobIngressTextureEntries.inc"
+            };
+            if (ShipCompat::GetResourceManager()->StartBobIngressTexturePrefetch(ingressEntries)) {
+                sBobIngressRoute = StarPrefetchRoute::Selector;
+            }
+        }
+    }
     static constexpr Ship::ResourceManager::RawPrefetchEntry entries[] = {
         {"alt/actors/sparkle/sparkle_5", 349284, 0x5557bfb5},
         {"alt/actors/sparkle/sparkle_4", 349284, 0x4ef8e457},
@@ -863,12 +882,21 @@ extern "C" void StarTexturePrefetchOnActSelect(int16_t level) {
 }
 
 extern "C" void StarTexturePrefetchOnActConfirmed(int16_t level) {
+    if (sBobIngressRoute == StarPrefetchRoute::Selector && level == LEVEL_BOB) {
+        sBobIngressRoute = StarPrefetchRoute::Transit;
+    }
     if (sStarPrefetchRoute == StarPrefetchRoute::Selector && level == LEVEL_BOB) {
         sStarPrefetchRoute = StarPrefetchRoute::Transit;
     }
 }
 
 extern "C" void StarTexturePrefetchOnCourseEntered(int16_t level, int16_t area) {
+    if (sBobIngressRoute == StarPrefetchRoute::Transit && level == LEVEL_BOB && area == 1) {
+        sBobIngressRoute = StarPrefetchRoute::Course;
+        ShipCompat::GetResourceManager()->OpenBobIngressTextureDemand();
+    } else {
+        RetireBobIngressTexturePrefetch();
+    }
     if (sStarPrefetchRoute == StarPrefetchRoute::Transit && level == LEVEL_BOB && area == 1) {
         sStarPrefetchRoute = StarPrefetchRoute::Course;
         ShipCompat::GetResourceManager()->OpenActSelectTextureDemand();
@@ -879,15 +907,20 @@ extern "C" void StarTexturePrefetchOnCourseEntered(int16_t level, int16_t area) 
 
 extern "C" void StarTexturePrefetchOnReset() {
     RetireStarTexturePrefetch("reset_or_special_warp");
+    RetireBobIngressTexturePrefetch();
 }
 
 extern "C" void CcmTexturePrefetchOnWarp(int16_t level, int16_t area) {
     RetireStarTexturePrefetch("warp");
+    RetireBobIngressTexturePrefetch();
     OnCcmTexturePrefetchDestination(level, area, "warp");
 }
 
 extern "C" void CcmTexturePrefetchOnAreaExit() {
     // The confirmed act selector clears its own area before course entry.
+    if (sBobIngressRoute != StarPrefetchRoute::Transit) {
+        RetireBobIngressTexturePrefetch();
+    }
     if (sStarPrefetchRoute != StarPrefetchRoute::Transit) {
         RetireStarTexturePrefetch("area_exit");
     }
@@ -900,6 +933,7 @@ extern "C" void CcmTexturePrefetchOnSelector(int16_t level) {
     // The selector confirms the level, then the stock default spawn is
     // selected by its native intro route.
     RetireStarTexturePrefetch("debug_selector");
+    RetireBobIngressTexturePrefetch();
     OnCcmTexturePrefetchDestination(level, 1, "selector");
 }
 #endif
@@ -2251,9 +2285,11 @@ void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolation
 #endif
     wnd->HandleEvents();
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
-    if (sStarPrefetchRoute != StarPrefetchRoute::Idle && sStarPrefetchRoute != StarPrefetchRoute::Retired &&
+    if (((sStarPrefetchRoute != StarPrefetchRoute::Idle && sStarPrefetchRoute != StarPrefetchRoute::Retired) ||
+         (sBobIngressRoute != StarPrefetchRoute::Idle && sBobIngressRoute != StarPrefetchRoute::Retired)) &&
         CVarGetInteger("gEnhancements.Graphics.AsyncTextureLoad", 0)) {
         RetireStarTexturePrefetch("async_textures");
+        RetireBobIngressTexturePrefetch();
     }
 #endif
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
@@ -2317,6 +2353,13 @@ void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolation
 #endif
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
         completedCcmDraw &= rendered;
+        if (rendered && r.isKeyFrame) {
+            if (sBobIngressRoute == StarPrefetchRoute::Course) {
+                RetireBobIngressTexturePrefetch();
+            } else if (sBobIngressRoute == StarPrefetchRoute::Selector || sBobIngressRoute == StarPrefetchRoute::Transit) {
+                ShipCompat::GetResourceManager()->AdvanceBobIngressTexturePrefetch();
+            }
+        }
 #endif
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
         if (ownedFrame && rendered) {
@@ -2343,6 +2386,7 @@ void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolation
     if (prevAltAssets != curAltAssets) {
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
         RetireStarTexturePrefetch("alternate_assets_changed");
+        RetireBobIngressTexturePrefetch();
         if (sCcmTexturePrefetchEnabled) {
             ShipCompat::GetResourceManager()->ExpireCcmTexturePrefetch("assets_changed");
         }
@@ -2449,7 +2493,7 @@ GraphicsFrameSchedule::GraphicsFrameSchedule(Gfx* commands, [[maybe_unused]] Own
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
             PhaseWitnessMark(PhaseGeneratedOriginal, mSlots.size() - 1, 0);
 #endif
-#ifdef GHOSTSHIP_SWITCH_TRACE
+#if defined(GHOSTSHIP_SWITCH_TRACE) || (defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D))
             mSlots.back().isKeyFrame = true;
 #endif
         }
