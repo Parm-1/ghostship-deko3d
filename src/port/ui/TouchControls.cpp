@@ -6,6 +6,10 @@
 #include <libultraship/bridge/consolevariablebridge.h>
 #include <libultraship/libultra/controller.h>
 #include <ship/Context.h>
+#ifdef __IOS__
+#include <ship/controller/controldeck/ControlDeck.h>
+#include <ship/controller/physicaldevice/ConnectedPhysicalDeviceManager.h>
+#endif
 #include <fast/Fast3dGui.h>
 #include <spdlog/spdlog.h>
 
@@ -460,6 +464,21 @@ extern "C" void TouchControls_ApplyPad(void* pads) {
         sStickFinger = -1;
         return;
     }
+
+#ifdef __IOS__
+    // Only a usable player-one gamepad replaces touch. Keep layout editing reachable
+    // and leave the saved touch preference intact when controllers come and go.
+    const auto deck = ShipCompat::GetControlDeck();
+    const auto devices = deck ? deck->GetConnectedPhysicalDeviceManager() : nullptr;
+    if (devices && !CVarGetInteger(CVAR_TOUCH("EditMode"), 0) &&
+        !devices->GetConnectedSDLGamepadsForPort(0).empty()) {
+        sStickFinger = -1;
+        sState.menuDown = false;
+        sDragFinger = -1;
+        sDragTarget = -1;
+        return;
+    }
+#endif
 
     const auto window = ShipCompat::GetWindow();
     if (window == nullptr || window->GetGui() == nullptr) {
