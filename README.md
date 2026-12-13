@@ -11,7 +11,7 @@ A Nintendo Switch fork of [HarbourMasters' Ghostship](https://github.com/Harbour
 3. Open `Ghostship.nro` from full-memory Homebrew Menu. If you use title takeover, hold **R** while launching an installed game to open Homebrew Menu.
 4. To move an existing save, copy the `saves/` directory from a compatible Ghostship 3.0.0 install into the new folder before playing.
 
-The 3.2.0 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and an expanded embedded set of prepared shaders. Existing compatible 3.0 and 3.1 game archives work with 3.2.0.
+The 3.4.0 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and 53 embedded Deko3D shader programs. Existing compatible Ghostship 3.x game archives from versions 3.0 through 3.4 work with this release.
 
 ## Optional HD textures
 
@@ -37,7 +37,7 @@ Version 3.1.0 fixes visible terrain cracks at the Whomp’s Fortress entrance an
 ## Development
 
 - [Build the Switch fork from source](docs/switch-build.md) for the pinned SDK and renderer instructions.
-- To reproduce 3.1.0, check out the release tag and use the published LibUltraShip tree as `GHOSTSHIP_SWITCH_LIBULTRASHIP_SOURCE_DIR`. [Pinned 3.1.0 renderer source](https://github.com/Parm-1/libultraship/tree/5d84a21101872f348a4ca67efde8606410befffe)
+- Prepare the pinned Deko3D renderer and embedded shader bundle before building the Switch release. [Prepared Switch shaders](docs/switch-prepared-shaders.md)
 - [Visit HarbourMasters' Ghostship](https://github.com/HarbourMasters/Ghostship) for desktop releases and upstream documentation.
 
 ## Credits
