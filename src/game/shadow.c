@@ -849,6 +849,12 @@ Gfx *create_shadow_hardcoded_rectangle(f32 xPos, f32 yPos, f32 zPos, UNUSED s16 
         halfWidth = rectangles[idx].halfWidth;
         halfLength = rectangles[idx].halfLength;
     }
+    // The Whomp layout passes a zero shadow size. Use the object scale
+    // directly so the King casts a proportionate shadow at every height.
+    if (shadowType == SHADOW_RECTANGLE_WHOMP && gCurGraphNodeObject != NULL) {
+        halfWidth *= gCurGraphNodeObject->scale[0];
+        halfLength *= gCurGraphNodeObject->scale[2];
+    }
     return create_shadow_rectangle(halfWidth, halfLength, 0.0f, solidity);
 }
 
