@@ -12,16 +12,11 @@ podman build -t localhost/ghostship-switch-sdk:cmake-3.28.3 -f tools/switch/Cont
 
 Choose `deko3d` for the native renderer or `opengl` for the reference build.
 Each renderer gets its own LibUltraShip source and CMake build directory.
-Both use Ghostship's LibUltraShip revision `37daaa66e55c9f66a95727b6717f8c5af952c5fa`
-with the Switch platform patch. The deko3d overlay uses Shipwright-NX's pinned
-LibUltraShip renderer at `90af8e5d52e0999048d5a24256c2d242e5a3a4bc`.
-[Switch platform source](https://github.com/Net64DD/libultraship/commit/151ede25831a82e25ff8a8532326646836acb80c) · [deko3d donor](https://github.com/MintCarasique/libultraship-nx/tree/90af8e5d52e0999048d5a24256c2d242e5a3a4bc)
-
-Both renderers apply the shared combiner-key repair. The non-traced deko3d
-recipe applies the release overlay on top of the measured warm-resource and
-directional lighting paths. Its prepared LibUltraShip tree is
-`80401ebe8fa1a09bdb8aa5b54d2d4b17396e811c`. The existing OpenGL and trace
-recipes continue to prepare their own renderer trees.
+The 3.5.0 Deko3D release uses the prepared renderer tree
+`dd6188c118a879ceca186462bfa7463a6396c7fc` from the fork's pinned
+[Switch LibUltraShip base](https://github.com/Parm-1/libultraship/tree/5d84a21101872f348a4ca67efde8606410befffe).
+The `prepared` argument applies the release texture, shader and startup changes.
+The OpenGL reference and trace builds each use their own renderer preparation.
 
 ```bash
 renderer=deko3d
@@ -30,9 +25,10 @@ lus_dir=$binary_dir-lus
 deko3d=OFF
 if [ "$renderer" = deko3d ]; then
     deko3d=ON
+    tools/switch/prepare-libultraship.sh "$PWD/$lus_dir" deko3d prepared
+else
+    tools/switch/prepare-libultraship.sh "$PWD/$lus_dir" opengl
 fi
-
-tools/switch/prepare-libultraship.sh "$PWD/$lus_dir" "$renderer"
 mkdir -p "$binary_dir"
 podman run --rm -v "$PWD:/src" -v "$PWD/$binary_dir:/build" \
     -v "$PWD/$lus_dir:/lus" -w /src \
