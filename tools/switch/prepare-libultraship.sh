@@ -47,6 +47,7 @@ if [[ ${3:-} == prepared ]]; then
     git -C "$staging" apply --index --unidiff-zero "$recipe_dir/libultraship-deko3d-embedded-shader-load.patch"
     git -C "$staging" apply --index --unidiff-zero "$recipe_dir/libultraship-deko3d-prepared-bundle.patch"
     git -C "$staging" apply --index "$recipe_dir/libultraship-deko3d-startup-prefetch.patch"
+    git -C "$staging" apply --index "$recipe_dir/libultraship-deko3d-maintenance.patch"
 else
     git -C "$staging" fetch --quiet --depth=1 https://github.com/Kenix3/libultraship.git "$baseline"
     git -C "$staging" checkout --quiet --detach "$baseline"
