@@ -459,10 +459,10 @@ index e59a066..c7ce12a 100644
      std::binary_semaphore mRetireReader{0};
      std::atomic<unsigned> mDemand{0};
 diff --git a/src/ship/resource/ResourceManager.cpp b/src/ship/resource/ResourceManager.cpp
-index e9bbdef..7492cf9 100644
+index e9bbdef..41bd710 100644
 --- a/src/ship/resource/ResourceManager.cpp
 +++ b/src/ship/resource/ResourceManager.cpp
-@@ -377,6 +377,75 @@ void ResourceManager::CloseCcmDoorReadiness(const char* reason) {
+@@ -377,6 +377,73 @@ void ResourceManager::CloseCcmDoorReadiness(const char* reason) {
                  mCcmDoorPush, mCcmDoorPairs, reason, mCcmDoorRetained, mCcmDoorHits, unused);
  }
  
@@ -474,7 +474,6 @@ index e9bbdef..7492cf9 100644
 +    try {
 +        const auto archiveManager = mArchiveManager;
 +        const auto revision = archiveManager->GetMappingRevision();
-+        const auto archives = archiveManager->GetArchives();
 +        std::shared_ptr<Archive> source;
 +        std::vector<RawPrefetchEntry> admitted;
 +        admitted.reserve(entries.size());
@@ -483,18 +482,17 @@ index e9bbdef..7492cf9 100644
 +            if (!path.starts_with("alt/") || GetCachedResource(path, true)) {
 +                continue;
 +            }
-+            const auto* mapped = archiveManager->HashToString(CRC64(path.c_str()));
-+            if (!mapped || *mapped != path || archiveManager->HashToString(CRC64((path + ".meta").c_str()))) {
++            const auto hash = CRC64(path.c_str());
++            const auto* mapped = archiveManager->HashToString(hash);
++            if (!mapped || *mapped != path || !archiveManager->HasFile(hash) ||
++                archiveManager->HashToString(CRC64((path + ".meta").c_str()))) {
 +                continue;
 +            }
-+            const auto winner = std::find_if(archives->rbegin(), archives->rend(), [&](const auto& archive) {
-+                return archive->HasFile(path);
-+            });
-+            if (winner == archives->rend() || (source && *winner != source) ||
-+                !std::dynamic_pointer_cast<O2rArchive>(*winner)) {
++            const auto winner = archiveManager->GetArchiveFromFile(path);
++            if ((source && winner != source) || !std::dynamic_pointer_cast<O2rArchive>(winner)) {
 +                continue;
 +            }
-+            source = *winner;
++            source = winner;
 +            admitted.push_back(entry);
 +        }
 +        if (admitted.empty() || archiveManager != mArchiveManager ||
@@ -538,7 +536,7 @@ index e9bbdef..7492cf9 100644
  bool ResourceManager::StartActSelectTexturePrefetch(std::span<const RawPrefetchEntry> entries) {
      if (mActSelectTexturePrefetch || !IsAltAssetsEnabled() || mDefaultCacheOwner || mDefaultCacheArchive) {
          return false;
-@@ -427,12 +496,21 @@ bool ResourceManager::StartActSelectTexturePrefetch(std::span<const RawPrefetchE
+@@ -427,12 +494,21 @@ bool ResourceManager::StartActSelectTexturePrefetch(std::span<const RawPrefetchE
  }
  
  std::shared_ptr<File> ResourceManager::TakeActSelectTexture(const std::string& path) {
@@ -564,7 +562,7 @@ index e9bbdef..7492cf9 100644
  }
  
  void ResourceManager::OpenActSelectTextureDemand() {
-@@ -455,6 +533,9 @@ void ResourceManager::StopActSelectTexturePrefetch() {
+@@ -455,6 +531,9 @@ void ResourceManager::StopActSelectTexturePrefetch() {
          mActSelectTexturePrefetch.reset();
      }
      mActSelectArchiveManager.reset();
