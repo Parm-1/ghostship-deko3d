@@ -1,0 +1,576 @@
+diff --git a/include/ship/resource/ResourceManager.h b/include/ship/resource/ResourceManager.h
+index 25fd31a..e8543d5 100644
+--- a/include/ship/resource/ResourceManager.h
++++ b/include/ship/resource/ResourceManager.h
+@@ -151,6 +151,8 @@ class ResourceManager : public Component {
+         std::string_view path;
+         size_t size;
+         uint32_t crc32;
++        size_t alternateSize = 0;
++        uint32_t alternateCrc32 = 0;
+     };
+     void PrepareCcmTexturePrefetch(std::span<const RawPrefetchEntry> entries, bool retainDoors, bool prepareBobombs);
+     void StartCcmTexturePrefetch(const char* route);
+@@ -162,6 +164,10 @@ class ResourceManager : public Component {
+     void StopCcmTexturePrefetch();
+     bool StartActSelectTexturePrefetch(std::span<const RawPrefetchEntry> entries);
+     void OpenActSelectTextureDemand();
++    bool StartBobIngressTexturePrefetch(std::span<const RawPrefetchEntry> entries);
++    void AdvanceBobIngressTexturePrefetch();
++    void OpenBobIngressTextureDemand();
++    void RetireBobIngressTexturePrefetch();
+     void CancelActSelectTexturePrefetch(const char* reason);
+     void StopActSelectTexturePrefetch();
+ #endif
+@@ -673,6 +679,10 @@ class ResourceManager : public Component {
+ 
+     // The draw owner alone claims ready files. The private reader owns no live
+     // archive handles and has no access to the resource cache.
++    std::unique_ptr<CcmRawTexturePrefetch> mBobIngressTexturePrefetch;
++    std::shared_ptr<ArchiveManager> mBobIngressArchiveManager;
++    uint64_t mBobIngressArchiveRevision = 0;
++    bool mBobIngressDemandOpen = false;
+     std::unique_ptr<CcmRawTexturePrefetch> mActSelectTexturePrefetch;
+     std::shared_ptr<ArchiveManager> mActSelectArchiveManager;
+     uint64_t mActSelectArchiveRevision = 0;
+diff --git a/src/fast/backends/gfx_deko3d.cpp b/src/fast/backends/gfx_deko3d.cpp
+index 56e1e9a..151c779 100644
+--- a/src/fast/backends/gfx_deko3d.cpp
++++ b/src/fast/backends/gfx_deko3d.cpp
+@@ -207,6 +207,7 @@ static prism::ContextTypes* dk_append_formula(prism::ContextTypes* _, prism::Con
+ constexpr uint32_t kDefaultFrameSlots = 2;
+ constexpr uint32_t kMaxFrameSlots = 3;
+ constexpr uint32_t kCmdMemSize = 4 * 1024 * 1024;
++constexpr uint32_t kImmediateCmdMemSize = 256 * 1024;
+ constexpr uint32_t kCmdMemExtraChunk = 1 * 1024 * 1024;
+ constexpr uint32_t kUploadRingSize = 48 * 1024 * 1024;
+ constexpr uint32_t kFrameWideUploadRingSize = 64 * 1024 * 1024;
+@@ -1263,7 +1264,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+     DkGpuAddr imageDescAddr = 0;
+     DkGpuAddr samplerDescAddr = 0;
+     MemRing readback;
+-    DkMemBlock immCmdMem = nullptr; // command memory for read-backs outside a frame
++    DkMemBlock immCmdMem = nullptr; // command memory for submissions outside a frame
+ 
+     explicit Impl(std::shared_ptr<Ship::ConsoleVariable> consoleVariable,
+                   std::shared_ptr<Ship::ResourceManager> resources)
+@@ -1277,6 +1278,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+     // swapchain / framebuffer 0
+     DkSwapchain swapchain = nullptr;
+     DkImage swapImages[kSwapchainImages]{};
++    bool swapImageInitialized[kSwapchainImages]{};
+     ImageAlloc swapMem[kSwapchainImages];
+     int swapSlot = -1;
+     uint32_t swapWidth = 0, swapHeight = 0;
+@@ -1353,61 +1355,6 @@ struct GfxRenderingAPIDeko3d::Impl {
+         cm.cbAddMem = &Impl::AddCmdMem;
+         cmdbuf = dkCmdBufCreate(&cm);
+ 
+-        // Select upload depth at startup. Swapchain images and presentation
+-        // order are independent of the command and upload slot count.
+-        frameSlotCount = kDefaultFrameSlots;
+-        if (FILE* flag = fopen("./three-upload-slots.on", "r")) {
+-            fclose(flag);
+-            frameSlotCount = kMaxFrameSlots;
+-        }
+-        if (FILE* flag = fopen("./deko3d-frame-fence-before-present.on", "r")) {
+-            fclose(flag);
+-            frameFenceBeforePresent = true;
+-            SPDLOG_INFO("deko3d frame-slot fence before present: enabled");
+-        }
+-        bool frameWideStaging = false;
+-        if (FILE* flag = fopen("./deko3d-frame-wide-staging.on", "r")) {
+-            fclose(flag);
+-            frameWideStaging = true;
+-            if (FILE* prefix = fopen("./deko3d-staging-prefix.on", "r")) {
+-                fclose(prefix);
+-                stagingPrefixEnabled = true;
+-            }
+-        }
+-        if (FILE* flag = fopen("./fast3d-prepared-vertex-atlas.on", "r")) {
+-            fclose(flag);
+-            preparedVertexEnabled = true;
+-        }
+-        for (uint32_t index = 0; index < frameSlotCount; ++index) {
+-            auto& s = slots[index];
+-            DkMemBlockMaker m;
+-            dkMemBlockMakerDefaults(&m, device, kCmdMemSize);
+-            m.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
+-            s.cmdMem = dkMemBlockCreate(&m);
+-            const uint32_t backingSize = UploadBackingSize(frameWideStaging, index == 0 && preparedVertexEnabled);
+-            s.upload.Create(device, backingSize, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
+-        }
+-
+-        if (preparedVertexEnabled) {
+-            auto& upload = slots[0].upload;
+-            upload.size -= kPreparedVertexAtlasSize;
+-            preparedVertexAtlas.cpu = upload.cpu + upload.size;
+-            preparedVertexAtlas.gpu = upload.gpu + upload.size;
+-            preparedVertexAtlas.size = kPreparedVertexAtlasSize;
+-            if (FILE* verify = fopen("./fast3d-prepared-vertex-atlas-verify.on", "r")) {
+-                fclose(verify);
+-                preparedVertexVerify = true;
+-            }
+-        }
+-
+-        if (frameWideStaging) {
+-            const auto atlasBytes = preparedVertexAtlas.size;
+-            SPDLOG_INFO("deko3d frame staging: wide={} slots={} slot0={} other={} atlas={} backing_total={}",
+-                        frameWideStaging, frameSlotCount, slots[0].upload.size, slots[1].upload.size, atlasBytes,
+-                        slots[0].upload.size + atlasBytes + (frameSlotCount - 1) * slots[1].upload.size);
+-            SPDLOG_INFO("deko3d staging prefix: enabled={}", stagingPrefixEnabled);
+-        }
+-
+         images.dev = device;
+         codeHeap.Create(device, kCodeHeapSize,
+                         DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code);
+@@ -1420,7 +1367,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+         readback.Create(device, kReadbackSize, DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
+         {
+             DkMemBlockMaker m;
+-            dkMemBlockMakerDefaults(&m, device, 256 * 1024);
++            dkMemBlockMakerDefaults(&m, device, kImmediateCmdMemSize);
+             m.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
+             immCmdMem = dkMemBlockCreate(&m);
+         }
+@@ -1483,6 +1430,63 @@ struct GfxRenderingAPIDeko3d::Impl {
+         SPDLOG_INFO("deko3d: renderer initialized");
+     }
+ 
++    void PrepareFrameSlots() {
++        // Select upload depth at startup. Swapchain images and presentation
++        // order are independent of the command and upload slot count.
++        frameSlotCount = kDefaultFrameSlots;
++        if (FILE* flag = fopen("./three-upload-slots.on", "r")) {
++            fclose(flag);
++            frameSlotCount = kMaxFrameSlots;
++        }
++        if (FILE* flag = fopen("./deko3d-frame-fence-before-present.on", "r")) {
++            fclose(flag);
++            frameFenceBeforePresent = true;
++            SPDLOG_INFO("deko3d frame-slot fence before present: enabled");
++        }
++        bool frameWideStaging = false;
++        if (FILE* flag = fopen("./deko3d-frame-wide-staging.on", "r")) {
++            fclose(flag);
++            frameWideStaging = true;
++            if (FILE* prefix = fopen("./deko3d-staging-prefix.on", "r")) {
++                fclose(prefix);
++                stagingPrefixEnabled = true;
++            }
++        }
++        if (FILE* flag = fopen("./fast3d-prepared-vertex-atlas.on", "r")) {
++            fclose(flag);
++            preparedVertexEnabled = true;
++        }
++        for (uint32_t index = 0; index < frameSlotCount; ++index) {
++            auto& s = slots[index];
++            DkMemBlockMaker m;
++            dkMemBlockMakerDefaults(&m, device, kCmdMemSize);
++            m.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
++            s.cmdMem = dkMemBlockCreate(&m);
++            const uint32_t backingSize = UploadBackingSize(frameWideStaging, index == 0 && preparedVertexEnabled);
++            s.upload.Create(device, backingSize, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
++        }
++
++        if (preparedVertexEnabled) {
++            auto& upload = slots[0].upload;
++            upload.size -= kPreparedVertexAtlasSize;
++            preparedVertexAtlas.cpu = upload.cpu + upload.size;
++            preparedVertexAtlas.gpu = upload.gpu + upload.size;
++            preparedVertexAtlas.size = kPreparedVertexAtlasSize;
++            if (FILE* verify = fopen("./fast3d-prepared-vertex-atlas-verify.on", "r")) {
++                fclose(verify);
++                preparedVertexVerify = true;
++            }
++        }
++
++        if (frameWideStaging) {
++            const auto atlasBytes = preparedVertexAtlas.size;
++            SPDLOG_INFO("deko3d frame staging: wide={} slots={} slot0={} other={} atlas={} backing_total={}",
++                        frameWideStaging, frameSlotCount, slots[0].upload.size, slots[1].upload.size, atlasBytes,
++                        slots[0].upload.size + atlasBytes + (frameSlotCount - 1) * slots[1].upload.size);
++            SPDLOG_INFO("deko3d staging prefix: enabled={}", stagingPrefixEnabled);
++        }
++    }
++
+     void Shutdown() {
+         if (!device) {
+             return;
+@@ -1572,6 +1576,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+ 
+     void CreateSwapchain(uint32_t w, uint32_t h) {
+         DKTRACE("CreateSwapchain %ux%u", w, h);
++        const bool initialSwapchain = !swapchain;
+         DestroySwapchain();
+         NWindow* win = nwindowGetDefault();
+         // SDL's Switch video driver attaches an EGL surface to the default NWindow when it creates
+@@ -1597,6 +1602,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+             swapMem[i] = images.Alloc(size, align);
+             dkImageInitialize(&swapImages[i], &layout, images.Mem(swapMem[i]), swapMem[i].offset);
+             ptrs[i] = &swapImages[i];
++            swapImageInitialized[i] = false;
+         }
+         DkSwapchainMaker sm;
+         dkSwapchainMakerDefaults(&sm, device, win, ptrs, kSwapchainImages);
+@@ -1606,6 +1612,10 @@ struct GfxRenderingAPIDeko3d::Impl {
+         dkSwapchainSetSwapInterval(swapchain, vsync ? 1 : 0);
+         swapWidth = w;
+         swapHeight = h;
++        if (initialSwapchain) {
++            PresentStartupBlack();
++            PrepareFrameSlots();
++        }
+ 
+         FramebufferDk& fb0 = fbs[0];
+         fb0.width = w;
+@@ -1619,6 +1629,29 @@ struct GfxRenderingAPIDeko3d::Impl {
+         SPDLOG_INFO("deko3d: swapchain {}x{}", w, h);
+     }
+ 
++    void PresentStartupBlack() {
++        CheckQueue("startup black");
++        const int slot = dkQueueAcquireImage(queue, swapchain);
++        if (slot < 0 || slot >= static_cast<int>(kSwapchainImages)) {
++            return;
++        }
++
++        dkCmdBufClear(cmdbuf);
++        dkCmdBufAddMemory(cmdbuf, immCmdMem, 0, kImmediateCmdMemSize);
++        DkImageView colorView;
++        dkImageViewDefaults(&colorView, &swapImages[slot]);
++        dkCmdBufBindRenderTarget(cmdbuf, &colorView, nullptr);
++        const DkScissor full = { 0, 0, swapWidth, swapHeight };
++        dkCmdBufSetScissors(cmdbuf, 0, &full, 1);
++        dkCmdBufClearColorFloat(cmdbuf, 0, DkColorMask_RGBA, 0.0f, 0.0f, 0.0f, 1.0f);
++        dkQueueSubmitCommands(queue, dkCmdBufFinishList(cmdbuf));
++        dkQueuePresentImage(queue, swapchain, slot);
++        dkQueueFlush(queue);
++        // The immediate command buffer may be reused before the first regular frame.
++        dkQueueWaitIdle(queue);
++        swapImageInitialized[slot] = true;
++    }
++
+     // ------------------------------------------------------------------ frames
+ 
+     void BeginCommands() {
+@@ -1714,6 +1747,10 @@ struct GfxRenderingAPIDeko3d::Impl {
+         phase = FramePhase::Recording;
+         curFb = 0;
+         BeginCommands();
++        if (!swapImageInitialized[swapSlot]) {
++            ClearFramebuffer(true, false);
++            swapImageInitialized[swapSlot] = true;
++        }
+ 
+         if (!pendingUploads.empty()) {
+             const uint32_t savedTile = curTile;
+@@ -1825,7 +1862,7 @@ struct GfxRenderingAPIDeko3d::Impl {
+         cur = s;
+         dkCmdBufClear(cmdbuf);
+         s->extraCmdUsed = 0;
+-        dkCmdBufAddMemory(cmdbuf, immCmdMem, 0, 256 * 1024);
++        dkCmdBufAddMemory(cmdbuf, immCmdMem, 0, kImmediateCmdMemSize);
+         phase = FramePhase::Immediate;
+         dkCmdBufBarrier(cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
+     }
+diff --git a/src/ship/resource/CcmRawTexturePrefetch.h b/src/ship/resource/CcmRawTexturePrefetch.h
+index e59a066..c7ce12a 100644
+--- a/src/ship/resource/CcmRawTexturePrefetch.h
++++ b/src/ship/resource/CcmRawTexturePrefetch.h
+@@ -24,7 +24,7 @@ namespace Ship {
+ 
+ class CcmRawTexturePrefetch {
+   public:
+-    static constexpr size_t Capacity = 12;
++    static constexpr size_t Capacity = 36;
+     static constexpr size_t ByteBudget = 24 * 1024 * 1024;
+     using Entry = ResourceManager::RawPrefetchEntry;
+     using Clock = std::chrono::steady_clock;
+@@ -66,22 +66,25 @@ class CcmRawTexturePrefetch {
+     };
+ 
+     explicit CcmRawTexturePrefetch(std::span<const Entry> entries, bool retainDoors = false,
+-                                   bool isolatedExactTextures = false)
++                                   bool isolatedExactTextures = false, bool paced = false)
+         : mCount(entries.size()), mTrackDoorPublication(retainDoors),
+-          mIsolatedExactTextures(isolatedExactTextures) {
++          mIsolatedExactTextures(isolatedExactTextures), mPaced(paced) {
+         if (entries.size() > Capacity) {
+             throw std::invalid_argument("too many CCM prefetch entries");
+         }
+         size_t total = 0;
+         for (size_t i = 0; i < mCount; ++i) {
+             const auto& entry = entries[i];
+-            if (entry.path.empty() || entry.size == 0 || entry.size > ByteBudget - total) {
++            const auto maximumSize = std::max(entry.size, entry.alternateSize);
++            if (entry.path.empty() || entry.size == 0 || maximumSize > ByteBudget - total) {
+                 throw std::invalid_argument("invalid CCM prefetch entry");
+             }
+-            total += entry.size;
++            total += maximumSize;
+             mSlots[i].path = entry.path;
+             mSlots[i].size = entry.size;
+             mSlots[i].crc32 = entry.crc32;
++            mSlots[i].alternateSize = entry.alternateSize;
++            mSlots[i].alternateCrc32 = entry.alternateCrc32;
+             if (retainDoors) {
+                 const auto door = std::find(DoorPaths.begin(), DoorPaths.end(), entry.path);
+                 if (door != DoorPaths.end()) {
+@@ -142,6 +145,12 @@ class CcmRawTexturePrefetch {
+         return nullptr;
+     }
+ 
++    void GrantEntry() {
++        if (mPaced && !mEntryGranted.exchange(true, std::memory_order_acq_rel)) {
++            mEntryPermit.release();
++        }
++    }
++
+     DemandResult Demand() const {
+         // Each of at most Capacity slots contributes once.
+         const unsigned tally = mDemand.load(std::memory_order_relaxed);
+@@ -167,7 +176,7 @@ class CcmRawTexturePrefetch {
+                     // Only the exchange that acquires Ready owns the published file.
+                     if (keepReadyDoors && slot.door) {
+                         slot.door->receipt.cut = DoorCut::Retained;
+-                        slot.door->receipt.bytes = slot.size;
++                        slot.door->receipt.bytes = slot.ready->Buffer->size();
+                         slot.door->receipt.publishNs = slot.publishNs;
+                         slot.door->file = std::move(slot.ready);
+                     } else {
+@@ -223,6 +232,7 @@ class CcmRawTexturePrefetch {
+ 
+     void RequestIsolatedRetirement() {
+         if (!mStop.exchange(true, std::memory_order_relaxed)) {
++            GrantEntry();
+             mRetireReader.release();
+         }
+     }
+@@ -254,6 +264,8 @@ class CcmRawTexturePrefetch {
+         std::string path;
+         size_t size = 0;
+         uint32_t crc32 = 0;
++        size_t alternateSize = 0;
++        uint32_t alternateCrc32 = 0;
+         std::atomic<State> state{State::Pending};
+         std::shared_ptr<File> ready;
+         Door* door = nullptr;
+@@ -272,23 +284,28 @@ class CcmRawTexturePrefetch {
+         zip_stat_t stat;
+         zip_stat_init(&stat);
+         constexpr auto required = ZIP_STAT_INDEX | ZIP_STAT_SIZE | ZIP_STAT_CRC;
+-        if (zip_stat(archive, slot.path.c_str(), 0, &stat) != 0 || (stat.valid & required) != required ||
+-            stat.size != slot.size || stat.crc != slot.crc32) {
++        if (zip_stat(archive, slot.path.c_str(), 0, &stat) != 0 || (stat.valid & required) != required) {
++            return nullptr;
++        }
++        const bool primary = stat.size == slot.size && stat.crc == slot.crc32;
++        const bool alternate = slot.alternateSize && stat.size == slot.alternateSize && stat.crc == slot.alternateCrc32;
++        if (!primary && !alternate) {
+             return nullptr;
+         }
+         std::unique_ptr<zip_file_t, EntryCloser> handle(zip_fopen_index(archive, stat.index, 0));
+         if (!handle) {
+             return nullptr;
+         }
+-        auto buffer = std::make_shared<std::vector<char>>(slot.size);
++        const auto size = static_cast<size_t>(stat.size);
++        auto buffer = std::make_shared<std::vector<char>>(size);
+         size_t received = 0;
+         uLong checksum = crc32(0, Z_NULL, 0);
+-        while (received < slot.size) {
++        while (received < size) {
+             if (mStop.load(std::memory_order_relaxed) ||
+                 slot.state.load(std::memory_order_relaxed) == State::Closed) {
+                 return nullptr;
+             }
+-            const auto want = std::min<size_t>(128 * 1024, slot.size - received);
++            const auto want = std::min<size_t>(128 * 1024, size - received);
+             const auto n = zip_fread(handle.get(), buffer->data() + received, want);
+             if (n <= 0 || static_cast<size_t>(n) > want) {
+                 return nullptr;
+@@ -299,7 +316,7 @@ class CcmRawTexturePrefetch {
+         }
+         char extra = 0;
+         const bool eof = zip_fread(handle.get(), &extra, 1) == 0;
+-        if (zip_fclose(handle.release()) != 0 || !eof || checksum != slot.crc32) {
++        if (zip_fclose(handle.release()) != 0 || !eof || checksum != stat.crc) {
+             return nullptr;
+         }
+ 
+@@ -309,12 +326,23 @@ class CcmRawTexturePrefetch {
+         return file;
+     }
+ 
++    bool AwaitEntryPermit() {
++        if (mPaced) {
++            mEntryPermit.acquire();
++            mEntryGranted.exchange(false, std::memory_order_acq_rel);
++        }
++        return !mStop.load(std::memory_order_acquire);
++    }
++
+     WorkerResult Read(const std::string& archivePath, Clock::time_point dispatched) {
+         if (mIsolatedExactTextures && mStop.load(std::memory_order_relaxed)) {
+             return {.skipped = mCount};
+         }
+         // The private read-only handle cannot borrow or outlive an O2R
+         // pool generation. Discard closes it without committing changes.
++        if (mPaced && !AwaitEntryPermit()) {
++            return {.skipped = mCount};
++        }
+         std::unique_ptr<zip_t, decltype(&zip_discard)> archive(
+             zip_open(archivePath.c_str(), ZIP_RDONLY, nullptr), zip_discard);
+         WorkerResult result;
+@@ -325,6 +353,10 @@ class CcmRawTexturePrefetch {
+                 ++result.skipped;
+                 continue;
+             }
++            if (mPaced && !AwaitEntryPermit()) {
++                result.skipped += mCount - i;
++                break;
++            }
+             try {
+                 slot.ready = archive ? ReadEntry(archive.get(), slot) : nullptr;
+             } catch (const std::exception&) {
+@@ -344,11 +376,12 @@ class CcmRawTexturePrefetch {
+             if (slot.door) {
+                 slot.publishNs = Ns(Clock::now() - dispatched);
+             }
++            const auto size = slot.ready->Buffer->size();
+             State expected = State::Pending;
+             if (slot.state.compare_exchange_strong(expected, State::Ready, std::memory_order_release,
+                                                    std::memory_order_relaxed)) {
+                 ++result.ready;
+-                result.bytes += slot.size;
++                result.bytes += size;
+             } else {
+                 // A pending-slot consumer has no access to slot.ready.
+                 slot.ready.reset();
+@@ -364,6 +397,9 @@ class CcmRawTexturePrefetch {
+     const size_t mCount;
+     const bool mTrackDoorPublication;
+     const bool mIsolatedExactTextures;
++    const bool mPaced;
++    std::atomic<bool> mEntryGranted{false};
++    std::binary_semaphore mEntryPermit{0};
+     std::atomic<bool> mStop{false};
+     std::binary_semaphore mRetireReader{0};
+     std::atomic<unsigned> mDemand{0};
+diff --git a/src/ship/resource/ResourceManager.cpp b/src/ship/resource/ResourceManager.cpp
+index e9bbdef..7492cf9 100644
+--- a/src/ship/resource/ResourceManager.cpp
++++ b/src/ship/resource/ResourceManager.cpp
+@@ -377,6 +377,75 @@ void ResourceManager::CloseCcmDoorReadiness(const char* reason) {
+                 mCcmDoorPush, mCcmDoorPairs, reason, mCcmDoorRetained, mCcmDoorHits, unused);
+ }
+ 
++bool ResourceManager::StartBobIngressTexturePrefetch(std::span<const RawPrefetchEntry> entries) {
++    if (mBobIngressTexturePrefetch || !IsAltAssetsEnabled() || mDefaultCacheOwner || mDefaultCacheArchive) {
++        return false;
++    }
++
++    try {
++        const auto archiveManager = mArchiveManager;
++        const auto revision = archiveManager->GetMappingRevision();
++        const auto archives = archiveManager->GetArchives();
++        std::shared_ptr<Archive> source;
++        std::vector<RawPrefetchEntry> admitted;
++        admitted.reserve(entries.size());
++        for (const auto& entry : entries) {
++            const std::string path(entry.path);
++            if (!path.starts_with("alt/") || GetCachedResource(path, true)) {
++                continue;
++            }
++            const auto* mapped = archiveManager->HashToString(CRC64(path.c_str()));
++            if (!mapped || *mapped != path || archiveManager->HashToString(CRC64((path + ".meta").c_str()))) {
++                continue;
++            }
++            const auto winner = std::find_if(archives->rbegin(), archives->rend(), [&](const auto& archive) {
++                return archive->HasFile(path);
++            });
++            if (winner == archives->rend() || (source && *winner != source) ||
++                !std::dynamic_pointer_cast<O2rArchive>(*winner)) {
++                continue;
++            }
++            source = *winner;
++            admitted.push_back(entry);
++        }
++        if (admitted.empty() || archiveManager != mArchiveManager ||
++            revision != archiveManager->GetMappingRevision()) {
++            return false;
++        }
++        auto prefetch = std::make_unique<CcmRawTexturePrefetch>(admitted, false, true, true);
++        prefetch->Start(source->GetPath(), [](const auto& result) {
++            SPDLOG_INFO("Bob ingress texture reader: ready={} failed={} skipped={} bytes={}",
++                        result.ready, result.failed, result.skipped, result.bytes);
++        });
++        mBobIngressArchiveManager = archiveManager;
++        mBobIngressArchiveRevision = revision;
++        mBobIngressTexturePrefetch = std::move(prefetch);
++        return true;
++    } catch (const std::exception&) {
++        return false;
++    }
++}
++
++void ResourceManager::AdvanceBobIngressTexturePrefetch() {
++    if (mBobIngressTexturePrefetch && !mBobIngressDemandOpen) {
++        mBobIngressTexturePrefetch->GrantEntry();
++    }
++}
++
++void ResourceManager::OpenBobIngressTextureDemand() {
++    mBobIngressDemandOpen = mBobIngressTexturePrefetch != nullptr;
++}
++
++void ResourceManager::RetireBobIngressTexturePrefetch() {
++    mBobIngressDemandOpen = false;
++    mBobIngressArchiveManager.reset();
++    if (mBobIngressTexturePrefetch) {
++        const auto result = mBobIngressTexturePrefetch->Demand();
++        mBobIngressTexturePrefetch->RequestIsolatedRetirement();
++        SPDLOG_INFO("Bob ingress texture claims: hits={} missed={}", result.hits, result.fallbacks);
++    }
++}
++
+ bool ResourceManager::StartActSelectTexturePrefetch(std::span<const RawPrefetchEntry> entries) {
+     if (mActSelectTexturePrefetch || !IsAltAssetsEnabled() || mDefaultCacheOwner || mDefaultCacheArchive) {
+         return false;
+@@ -427,12 +496,21 @@ bool ResourceManager::StartActSelectTexturePrefetch(std::span<const RawPrefetchE
+ }
+ 
+ std::shared_ptr<File> ResourceManager::TakeActSelectTexture(const std::string& path) {
+-    if (!mActSelectDemandOpen || mDefaultCacheOwner || mDefaultCacheArchive || !IsAltAssetsEnabled() ||
+-        mActSelectArchiveManager != mArchiveManager ||
+-        mActSelectArchiveRevision != mArchiveManager->GetMappingRevision() || !path.starts_with("alt/actors/sparkle/")) {
++    if (mDefaultCacheOwner || mDefaultCacheArchive || !IsAltAssetsEnabled()) {
+         return nullptr;
+     }
+-    return mActSelectTexturePrefetch->Take(path);
++    const auto revision = mArchiveManager->GetMappingRevision();
++    if (mBobIngressDemandOpen && mBobIngressArchiveManager == mArchiveManager &&
++        revision == mBobIngressArchiveRevision) {
++        if (auto file = mBobIngressTexturePrefetch->Take(path)) {
++            return file;
++        }
++    }
++    if (mActSelectDemandOpen && mActSelectArchiveManager == mArchiveManager &&
++        mActSelectArchiveRevision == revision && path.starts_with("alt/actors/sparkle/")) {
++        return mActSelectTexturePrefetch->Take(path);
++    }
++    return nullptr;
+ }
+ 
+ void ResourceManager::OpenActSelectTextureDemand() {
+@@ -455,6 +533,9 @@ void ResourceManager::StopActSelectTexturePrefetch() {
+         mActSelectTexturePrefetch.reset();
+     }
+     mActSelectArchiveManager.reset();
++    mBobIngressDemandOpen = false;
++    mBobIngressArchiveManager.reset();
++    mBobIngressTexturePrefetch.reset();
+ }
+ 
+ void ResourceManager::StopCcmTexturePrefetch() {
