@@ -11,7 +11,7 @@ A Nintendo Switch fork of [HarbourMasters' Ghostship](https://github.com/Harbour
 3. Open `Ghostship.nro` from full-memory Homebrew Menu. If you use title takeover, hold **R** while launching an installed game to open Homebrew Menu.
 4. To move an existing save, copy the `saves/` directory from a compatible Ghostship 3.0.0 install into the new folder before playing.
 
-The 3.5.0 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and 53 embedded Deko3D shader programs. Existing compatible Ghostship 3.x game archives from versions 3.0 through 3.4 work with this release. The game holds a black screen while the renderer and game initialize.
+The 3.5.0 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and 53 embedded Deko3D shader programs. Existing compatible `sm64.o2r` game archives work with this release. The game holds a black screen while the renderer and game initialize.
 
 ## Optional HD textures
 
@@ -33,6 +33,23 @@ The tested HD setup uses Reloaded textures with the original model geometry. Cus
 | **Interpolation** | 60 FPS target with the original 30 Hz game simulation |
 
 Version 3.1.0 fixes visible terrain cracks at the Whomp’s Fortress entrance and along the Thwomp stairs. The 3.1.0 release was exercised in Ryujinx. The previous 3.0.0 release was also played on a physical Switch with Reloaded HD and full visibility. [3.1.0 release notes](https://github.com/Parm-1/ghostship-deko3d/releases/tag/switch-deko3d-3.1.0)
+
+## 3.5.0 performance versus original Switch OpenGL
+
+At 1080p with Reloaded HD, the Bob-omb Battlefield wide view went from **22.6 to 60.0 returns/s** (2.66×).
+
+| Workload | OpenGL returns/s | Deko3D returns/s | OpenGL P99 | Deko3D P99 |
+| --- | ---: | ---: | ---: | ---: |
+| 1080p docked, Reloaded HD · Bob-omb, Whomp’s Fortress, Cool Cool Mountain | 37.4 | 59.7 | 66.7 ms | 17.6 ms |
+| 1080p docked, Reloaded HD · Snowman’s Land, Wet-Dry World, Tall Tall Mountain | 48.2 | 60.0 | 50.0 ms | 16.8 ms |
+| 1080p docked, stock textures · Bob-omb, Cool Cool Mountain, Snowman’s Land | 39.1 | 59.9 | 51.0 ms | 16.9 ms |
+| 720p handheld, stock textures · Bob-omb, Whomp’s Fortress, Cool Cool Mountain | 55.1 | 59.5 | 33.5 ms | 17.2 ms |
+| 1080p docked, stock textures · castle grounds after File Select | 49.8 | 60.0 | 33.8 ms | 16.7 ms |
+| 1080p docked, Reloaded HD · Bob-omb, Whomp’s Fortress, Cool Cool Mountain, shipped cache | 40.4 | 60.0 | 50.4 ms | 16.8 ms |
+
+Ryujinx measured interpolated presentation-path returns at a 60 FPS target. Docked runs used unlimited draw distance and disabled LODs. Handheld used stock visibility. CRT was off. P99 is the 99th-percentile time between returns. Physical Switch timing remains unverified.
+
+[Full benchmark and frame times](https://github.com/Parm-1/ghostship-deko3d/blob/release/switch-deko3d-3.5/docs/benchmarks-3.5.0.md)
 
 ## Development
 
