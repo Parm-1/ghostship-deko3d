@@ -43,7 +43,11 @@ jobs:
           if [ "$RENDERER" = deko3d ]; then
             deko3d=ON
           fi
-          tools/switch/prepare-libultraship.sh "$GITHUB_WORKSPACE/build-switch-lus" "$RENDERER"
+          if [ "$RENDERER" = deko3d ]; then
+            tools/switch/prepare-libultraship.sh "$GITHUB_WORKSPACE/build-switch-lus" deko3d prepared
+          else
+            tools/switch/prepare-libultraship.sh "$GITHUB_WORKSPACE/build-switch-lus" opengl
+          fi
           export CFLAGS="${CFLAGS} -include strings.h"
           export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
           export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
