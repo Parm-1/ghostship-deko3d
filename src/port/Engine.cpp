@@ -107,6 +107,10 @@
 #include <ship/events/Events.h>
 #include <ship/window/FileDrop.h>
 #include <ship/audio/Audio.h>
+#ifdef __IOS__
+#include <atomic>
+#include <ship/audio/SDLAudioPlayer.h>
+#endif
 #include <fast/debug/GfxDebugger.h>
 #ifdef ENABLE_SCRIPTING
 #include <ship/security/Keystore.h>
@@ -309,6 +313,49 @@ static bool IsArchiveGameVersionUnknown(const std::string& otrPath) {
     return raw != GAME_VERSION_US && raw != GAME_VERSION_JP && swapped != GAME_VERSION_US && swapped != GAME_VERSION_JP;
 }
 
+#ifdef __IOS__
+namespace {
+std::atomic_bool sIPadActive{ true };
+
+int SDLCALL WatchIPadLifecycle(void*, SDL_Event* event) {
+    switch (event->type) {
+        case SDL_APP_WILLENTERBACKGROUND:
+        case SDL_APP_DIDENTERBACKGROUND:
+        case SDL_APP_TERMINATING:
+            sIPadActive.store(false, std::memory_order_relaxed);
+            break;
+        case SDL_APP_DIDENTERFOREGROUND:
+            sIPadActive.store(true, std::memory_order_relaxed);
+            break;
+    }
+    return 1;
+}
+} // namespace
+
+bool GameEngine::IsIPadActive() {
+    return sIPadActive.load(std::memory_order_relaxed);
+}
+
+void GameEngine::SyncIPadAudioOutput() {
+    // The game loop calls this between frames, after the audio worker has
+    // completed any pending mix. Do not close a device from the SDL event watch.
+    static bool suspended = false;
+    const bool shouldSuspend = !IsIPadActive();
+    if (shouldSuspend == suspended) {
+        return;
+    }
+    suspended = shouldSuspend;
+    auto audio = ShipCompat::GetAudio();
+    if (auto player = std::dynamic_pointer_cast<Ship::SDLAudioPlayer>(audio->GetAudioPlayer())) {
+        if (suspended) {
+            player->SuspendOutput();
+        } else {
+            player->ResumeOutput();
+        }
+    }
+}
+#endif
+
 GameEngine::GameEngine() : dictionary(nullptr) {
     this->context = Ship::Context::CreateInstance("Ghostship", "sm64");
     this->context->Init();
@@ -445,6 +492,9 @@ GameEngine::GameEngine() : dictionary(nullptr) {
     GfxDebuggerSetComponent(gfxDebugger);
 
     gsFast3dWindow->Init();
+#ifdef __IOS__
+    SDL_AddEventWatch(WatchIPadLifecycle, nullptr);
+#endif
 
     auto events = std::make_shared<Ship::Events>();
     context->GetChildren().Add(events);
@@ -1003,6 +1053,9 @@ void GameEngine::FinishInit() {
         ShipCompat::GetConfig());
     context->GetChildren().Add(audio);
     AudioSetAudioComponent(audio);
+#ifdef __IOS__
+    SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "ambient");
+#endif
     audio->Init();
 #ifdef __SWITCH__
     Ship::Switch::Init(Ship::PostInitPhase);
@@ -1706,6 +1759,12 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
         // Process window events for resize, mouse, keyboard events
         wnd->HandleEvents();
 
+#ifdef __IOS__
+        if (!IsIPadActive()) {
+            SDL_Delay(25);
+            continue;
+        }
+#endif
         // Skip dropped frames before pushing frame-local ImGui state.
         if (!wnd->IsFrameReady()) {
             continue;
@@ -2057,6 +2116,9 @@ void GameEngine::Create(int argc, char* argv[]) {
 }
 
 void GameEngine::Destroy() {
+#ifdef __IOS__
+    SDL_DelEventWatch(WatchIPadLifecycle, nullptr);
+#endif
     SaveFileFinishAchievementWrites();
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
     ShipCompat::GetResourceManager()->StopActSelectTexturePrefetch();
@@ -2318,6 +2380,11 @@ void GameEngine::RunCommands(Gfx* commands, const std::vector<FrameInterpolation
     PhaseWitnessMark(PhaseEventsBegin, 0, 0);
 #endif
     wnd->HandleEvents();
+#ifdef __IOS__
+    if (!IsIPadActive()) {
+        return;
+    }
+#endif
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
     if (((sStarPrefetchRoute != StarPrefetchRoute::Idle && sStarPrefetchRoute != StarPrefetchRoute::Retired) ||
          (sBobIngressRoute != StarPrefetchRoute::Idle && sBobIngressRoute != StarPrefetchRoute::Retired)) &&

@@ -79,6 +79,10 @@ class GameEngine {
     static void StartAudioFrame();
     static void EndAudioFrame();
     static void AudioExit();
+#ifdef __IOS__
+    static bool IsIPadActive();
+    static void SyncIPadAudioOutput();
+#endif
     static void ProcessGfxCommands(Gfx* commands);
     static uint8_t GetBankIdByName(const std::string& name);
     static int ShowYesNoBox(const char* title, const char* box);

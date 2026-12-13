@@ -17,8 +17,10 @@
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #endif
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || defined(__IOS__)
 #include <SDL2/SDL.h>
+#endif
+#ifdef __EMSCRIPTEN__
 #include "port/web/WebUtils.h"
 #endif
 #ifdef __ANDROID__
@@ -309,6 +311,15 @@ int main(int argc, char* argv[]) {
     PhaseWitnessStart();
 #endif
     while (WindowIsRunning()) {
+#ifdef __IOS__
+        SDL_PumpEvents();
+        GameEngine::SyncIPadAudioOutput();
+        if (!GameEngine::IsIPadActive()) {
+            // Keep receiving foreground events without running game or graphics frames.
+            SDL_Delay(25);
+            continue;
+        }
+#endif
         push_frame();
     }
 #ifdef GHOSTSHIP_SWITCH_TRACE
