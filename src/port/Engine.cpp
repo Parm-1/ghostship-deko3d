@@ -330,6 +330,13 @@ GameEngine::GameEngine() : dictionary(nullptr) {
     auto consoleVariables = std::make_shared<Ship::ConsoleVariable>(config);
     context->GetChildren().Add(consoleVariables);
     CVarSetConsoleVariable(consoleVariables);
+#ifdef __IOS__
+    // Register after loading saved settings and before Metal creates its framebuffers.
+    CVarRegisterInteger(CVAR_SETTING("InterpolationFPS"), 60);
+    CVarRegisterInteger(CVAR_MSAA_VALUE, 2);
+    CVarRegisterInteger(CVAR_ENHANCEMENT("DisableLOD"), 1);
+    CVarRegisterInteger(CVAR_ENHANCEMENT("DisableDrawDistance"), 1);
+#endif
 #if defined(__SWITCH__) || defined(__WIIU__) || defined(__WINRT__)
     CVarRegisterInteger(CVAR_IMGUI_CONTROLLER_NAV, 1); // always enable controller nav on consoles
 #endif
@@ -2088,7 +2095,7 @@ void GameEngine::StartFrame() const {
 }
 
 uint32_t GameEngine::GetInterpolationFPS() {
-#ifdef GHOSTSHIP_SWITCH_DEKO3D
+#if defined(GHOSTSHIP_SWITCH_DEKO3D) || defined(__IOS__)
     // The engine already owns the window it added to the context. Reuse it
     // here so each recording check avoids a walk of the component list.
     auto window = gsFast3dWindow ? gsFast3dWindow : ShipCompat::GetWindow();

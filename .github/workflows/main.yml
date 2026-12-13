@@ -53,6 +53,7 @@ jobs:
         retention-days: 1
 
   build-windows:
+    if: github.ref != 'refs/heads/port/ipad-pro'
     needs: generate-port-o2r
     runs-on: windows-2022
     env:
@@ -234,6 +235,7 @@ jobs:
           }
 
   build-macos:
+    if: github.ref != 'refs/heads/port/ipad-pro'
     needs: generate-port-o2r
     runs-on: macos-15
     steps:
@@ -336,12 +338,16 @@ jobs:
           ls -la "$APP/ghostship.o2r" || (echo "ERROR: ghostship.o2r missing from app bundle" && exit 1)
           rm -rf Payload && mkdir Payload
           cp -R "$APP" Payload/
+          test "$(plutil -extract UIDeviceFamily.0 raw "$APP/Info.plist")" = 2
+          test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = dev.parm1.ghostship.ipad
+          test -d "$APP/Launch.storyboardc"
+          lipo "$APP/Ghostship" -verify_arch arm64
           zip -qry Ghostship-unsigned.ipa Payload
           cat > SIDELOADING.txt <<'EOF'
           This IPA is UNSIGNED. Install it with a sideloading tool that re-signs
           with your own Apple ID, e.g. AltStore, SideStore, or Sideloadly.
           After installing, open the Files app and drop your SM64 ROM (.z64) or a
-          prebuilt sm64.o2r into "On My iPhone > Ghostship" (the app extracts the
+          prebuilt sm64.o2r into "On My iPad > Ghostship iPad" (the app extracts the
           ROM on first launch).
           EOF
       - name: Upload build
@@ -353,6 +359,7 @@ jobs:
             SIDELOADING.txt
 
   build-android:
+    if: github.ref != 'refs/heads/port/ipad-pro'
     needs: generate-port-o2r
     runs-on: ubuntu-latest
     env:
@@ -425,6 +432,7 @@ jobs:
           path: Ghostship.apk
 
   build-linux:
+    if: github.ref != 'refs/heads/port/ipad-pro'
     needs: generate-port-o2r
     runs-on: ubuntu-latest
     steps:

@@ -230,14 +230,40 @@ void GhostshipMenu::AddMenuSettings() {
     AddWidget(path, "Audio API (Needs reload)", WIDGET_AUDIO_BACKEND).RaceDisable(false);
 
     // Graphics Settings
+#ifdef __IOS__
+    static int32_t maxFps = 120;
+#else
     static int32_t maxFps = 360;
+#endif
     const char* tooltip = "Uses Matrix Interpolation to create extra frames, resulting in smoother graphics. This is "
                           "purely visual and does not impact game logic, execution of glitches etc.\n\nA higher target "
                           "FPS than your monitor's refresh rate will waste resources, and might give a worse result.";
     path.sidebarName = "Graphics";
     AddSidebarEntry("Settings", "Graphics", 3);
     AddWidget(path, "Graphics Options", WIDGET_SEPARATOR_TEXT);
-#ifndef __SWITCH__
+#ifdef __IOS__
+    AddWidget(path, "Quality (60 FPS, 2x MSAA)", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Callback([](WidgetInfo& info) {
+            CVarSetInteger(CVAR_SETTING("MatchRefreshRate"), 0);
+            CVarSetInteger(CVAR_VSYNC_ENABLED, 1);
+            CVarSetInteger(CVAR_SETTING("InterpolationFPS"), 60);
+            CVarSetInteger(CVAR_MSAA_VALUE, 2);
+            ShipCompat::GetWindow()->SetMsaaLevel(2);
+            CVarSave();
+        });
+    AddWidget(path, "ProMotion (up to 120 FPS, MSAA off)", WIDGET_BUTTON)
+        .RaceDisable(false)
+        .Options(ButtonOptions().Tooltip("Interpolates up to the display refresh rate. Game logic stays at 30 Hz."))
+        .Callback([](WidgetInfo& info) {
+            CVarSetInteger(CVAR_SETTING("MatchRefreshRate"), 0);
+            CVarSetInteger(CVAR_VSYNC_ENABLED, 1);
+            CVarSetInteger(CVAR_SETTING("InterpolationFPS"), 120);
+            CVarSetInteger(CVAR_MSAA_VALUE, 1);
+            ShipCompat::GetWindow()->SetMsaaLevel(1);
+            CVarSave();
+        });
+#elif !defined(__SWITCH__)
     AddWidget(path, "Toggle Fullscreen", WIDGET_BUTTON)
         .RaceDisable(false)
         .Callback([](WidgetInfo& info) { ShipCompat::GetWindow()->ToggleFullscreen(); })
@@ -282,7 +308,7 @@ void GhostshipMenu::AddMenuSettings() {
 #endif
     auto fps = CVarGetInteger(CVAR_SETTING("InterpolationFPS"), 30);
     const char* fpsFormat = fps == 30 ? "Original (%d)" : "%d";
-    AddWidget(path, "Current FPS", WIDGET_CVAR_SLIDER_INT)
+    AddWidget(path, "Target FPS", WIDGET_CVAR_SLIDER_INT)
         .CVar(CVAR_SETTING("InterpolationFPS"))
         .RaceDisable(false)
         .Callback([](WidgetInfo& info) {
