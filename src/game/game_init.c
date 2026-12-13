@@ -691,6 +691,9 @@ void init_controllers(void) {
     gControllers[0].statusData = &gControllerStatuses[0];
     gControllers[0].controllerData = &gControllerPads[0];
     osContInit(&gSIEventMesgQueue, &gControllerBits, &gControllerStatuses[0]);
+#ifdef __IOS__
+    InstallIPadCameraBindings();
+#endif
 
     // Strangely enough, the EEPROM probe for save data is done in this function.
     // Save Pak detection?

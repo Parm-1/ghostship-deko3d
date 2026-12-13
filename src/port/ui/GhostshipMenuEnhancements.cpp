@@ -1,3 +1,4 @@
+#include "game/camera_settings.h"
 #include "GhostshipMenu.h"
 
 #define CVAR_INT_SHIP_INIT(cvar, val) \
@@ -24,6 +25,7 @@ static std::unordered_map<int32_t, const char*> cameraModes = {
     { 0, "Lakitu" },
     { 1, "Mario" },
     { 2, "Manual" },
+    { 3, "Free Orbit" },
 };
 
 using namespace UIWidgets;
@@ -140,12 +142,13 @@ void GhostshipMenu::AddMenuEnhancements() {
     AddWidget(path, "Default Camera Mode", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("Camera.DefaultMode"))
         .RaceDisable(false)
-        .Options(ComboboxOptions().Tooltip("Primary camera mode.").ComboMap(cameraModes).DefaultIndex(0));
+        .Options(ComboboxOptions().Tooltip("Primary camera mode. Free Orbit uses the right stick for yaw and pitch.")
+                     .ComboMap(cameraModes).DefaultIndex(DEFAULT_CAMERA_MODE_FALLBACK));
     AddWidget(path, "Alternate Camera Mode", WIDGET_CVAR_COMBOBOX)
         .CVar(CVAR_ENHANCEMENT("Camera.AlternateMode"))
         .RaceDisable(false)
         .Options(
-            ComboboxOptions().Tooltip("Alternate camera (R-trigger toggle)").ComboMap(cameraModes).DefaultIndex(0));
+            ComboboxOptions().Tooltip("Alternate camera mode. Press R3 on iPad with the default controller layout.").ComboMap(cameraModes).DefaultIndex(0));
     AddWidget(path, "Horizontal Analog Camera", WIDGET_CVAR_CHECKBOX)
         .CVar(CVAR_ENHANCEMENT("Camera.HorizontalAnalog"))
         .RaceDisable(false)

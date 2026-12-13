@@ -6,6 +6,13 @@
 const OSContPad* InputViewer_GetPads();
 #endif
 
+#ifdef __IOS__
+#ifdef __cplusplus
+extern "C"
+#endif
+void InstallIPadCameraBindings(void);
+#endif
+
 #if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(GHOSTSHIP_SWITCH_TRACE)
 #include <libultraship/libultra/os.h>
 #include <stdbool.h>

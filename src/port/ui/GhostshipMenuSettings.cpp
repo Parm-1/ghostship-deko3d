@@ -357,7 +357,15 @@ void GhostshipMenu::AddMenuSettings() {
         .CVar(CVAR_TEXTURE_FILTER)
         .RaceDisable(false)
         .Options(ComboboxOptions().Tooltip("Sets the applied Texture Filtering.").ComboMap(textureFilteringMap));
-#ifdef GHOSTSHIP_SWITCH_DEKO3D
+#if defined(__IOS__)
+    AddWidget(path, "CRT Filter", WIDGET_CVAR_COMBOBOX)
+        .CVar("gEnhancements.Graphics.CrtFilter")
+        .RaceDisable(false)
+        .Options(ComboboxOptions()
+                     .Tooltip("Curvature and scanlines for the game image.")
+                     .ComboMap({ { 0, "Off" }, { 1, "Subtle" }, { 2, "Strong" } })
+                     .DefaultIndex(0));
+#elif defined(GHOSTSHIP_SWITCH_DEKO3D)
     AddWidget(path, "CRT Filter", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.CrtFilter")
         .RaceDisable(false)

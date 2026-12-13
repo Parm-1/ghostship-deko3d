@@ -12,6 +12,67 @@
 #include <cstring>
 #endif
 
+#ifdef __IOS__
+#include <ship/config/ConsoleVariable.h>
+#include <ship/controller/controldevice/controller/Controller.h>
+#include <ship/controller/controldevice/controller/mapping/sdl/SDLAxisDirectionToButtonMapping.h>
+#include <ship/controller/controldevice/controller/mapping/sdl/SDLButtonToButtonMapping.h>
+
+extern "C" void InstallIPadCameraBindings(void) {
+    auto deck = ShipCompat::GetControlDeck();
+    auto settings = ShipCompat::GetConsoleVariables();
+    constexpr auto layoutVersion = "gSettings.IPadCameraLayoutVersion";
+    if (settings->GetInteger(layoutVersion, 0) >= 1) {
+        return;
+    }
+    constexpr uint8_t port = 0;
+    auto controller = deck->GetControllerByPort(port);
+    const auto button = [&](int mask, SDL_GameControllerButton input) {
+        return std::make_shared<Ship::SDLButtonToButtonMapping>(port, mask, input, deck, settings);
+    };
+    const auto axis = [&](int mask, SDL_GameControllerAxis input, int direction) {
+        return std::make_shared<Ship::SDLAxisDirectionToButtonMapping>(port, mask, input, direction, deck, settings);
+    };
+    const auto remove = [&](int mask, const auto& mapping) {
+        auto target = controller->GetButton(mask);
+        const auto id = mapping->GetButtonMappingId();
+        if (target->GetButtonMappingById(id)) {
+            target->ClearButtonMapping(id);
+        }
+    };
+    const auto add = [&](int mask, const auto& mapping) {
+        auto target = controller->GetButton(mask);
+        mapping->SaveToConfig();
+        target->AddButtonMapping(mapping);
+        target->SaveButtonMappingIdsToConfig();
+    };
+    struct DirectionBinding {
+        int dpad;
+        int camera;
+        SDL_GameControllerButton input;
+        SDL_GameControllerAxis oldAxis;
+        int direction;
+    };
+    constexpr DirectionBinding directions[] = {
+        { BTN_DUP, BTN_CUP, SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_AXIS_RIGHTY, -1 },
+        { BTN_DDOWN, BTN_CDOWN, SDL_CONTROLLER_BUTTON_DPAD_DOWN, SDL_CONTROLLER_AXIS_RIGHTY, 1 },
+        { BTN_DLEFT, BTN_CLEFT, SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_AXIS_RIGHTX, -1 },
+        { BTN_DRIGHT, BTN_CRIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, SDL_CONTROLLER_AXIS_RIGHTX, 1 },
+    };
+    for (const auto& binding : directions) {
+        remove(binding.dpad, button(binding.dpad, binding.input));
+        remove(binding.camera, axis(binding.camera, binding.oldAxis, binding.direction));
+        add(binding.camera, button(binding.camera, binding.input));
+    }
+    remove(BTN_R, axis(BTN_R, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 1));
+    add(BTN_R, button(BTN_R, SDL_CONTROLLER_BUTTON_RIGHTSTICK));
+    add(BTN_Z, axis(BTN_Z, SDL_CONTROLLER_AXIS_TRIGGERLEFT, 1));
+    add(BTN_Z, axis(BTN_Z, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 1));
+    settings->SetInteger(layoutVersion, 1);
+    settings->Save();
+}
+#endif
+
 namespace {
 const OSContPad* DeckViewerPads() {
     return std::dynamic_pointer_cast<LUS::ControlDeck>(ShipCompat::GetControlDeck())->GetPads();
