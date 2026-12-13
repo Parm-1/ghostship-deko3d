@@ -1638,6 +1638,10 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
                 break;
             case GS_LOAD: {
                 LoadResourceFiles();
+#if defined(__SWITCH__) && defined(GHOSTSHIP_SWITCH_DEKO3D) && !defined(ENABLE_SCRIPTING)
+                // Loading finished synchronously. Leave the startup image visible until the game renders.
+                extractDone = true;
+#else
                 threadPool->submit_task([&]() -> void {
 #ifdef ENABLE_SCRIPTING
                     const auto errors =
@@ -1652,6 +1656,7 @@ void GameEngine::RunExtract(int argc, char* argv[]) {
 #endif
                     extractDone = true;
                 });
+#endif
                 extractStep = GS_LOADING;
                 continue;
             }
