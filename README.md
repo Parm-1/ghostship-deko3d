@@ -11,7 +11,7 @@ A Nintendo Switch fork of [HarbourMasters' Ghostship](https://github.com/Harbour
 3. Open `Ghostship.nro` from full-memory Homebrew Menu. If you use title takeover, hold **R** while launching an installed game to open Homebrew Menu.
 4. To move an existing save, copy the `saves/` directory from a compatible Ghostship 3.0.0 install into the new folder before playing.
 
-The 3.5.2 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and 53 embedded Deko3D shader programs. Existing compatible `sm64.o2r` game archives work with this release. The game holds a black screen while the renderer and game initialize. Version 3.5.2 fixes render gaps in Whomp’s Fortress and nine other areas. Both breakable walls retain a subtle diagonal line.
+The 3.5.3 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and 53 embedded Deko3D shader programs. Existing compatible `sm64.o2r` game archives work with this release. The game holds a black screen while the renderer and game initialize. Version 3.5.3 fixes render gaps in Whomp’s Fortress and nine other areas. The right edge of the Piranha Plant stairs now meets the brick slope at both levels of detail. Both breakable walls retain a subtle diagonal line.
 
 ## Optional HD textures
 
