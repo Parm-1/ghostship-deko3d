@@ -297,7 +297,8 @@ jobs:
 
   build-ios:
     needs: generate-port-o2r
-    runs-on: macos-15
+    # Use the Intel pool for iPad builds. OS64 still cross-compiles for arm64 devices.
+    runs-on: ${{ github.ref_name == 'port/ipad-pro' && 'macos-15-intel' || 'macos-15' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -314,9 +315,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: build-ios/_deps
-          key: ios-deps-${{ hashFiles('CMakeLists.txt', 'libultraship/CMakeLists.txt', '.gitmodules') }}
+          key: ios-deps-${{ runner.arch }}-${{ hashFiles('CMakeLists.txt', 'libultraship/CMakeLists.txt', '.gitmodules') }}
           restore-keys: |
-            ios-deps-
+            ios-deps-${{ runner.arch }}-
       - name: Fetch pinned nlohmann/json source
         run: |
           archive="$RUNNER_TEMP/nlohmann-json.tar.gz"
