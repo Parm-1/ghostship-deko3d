@@ -12,10 +12,10 @@ podman build -t localhost/ghostship-switch-sdk:cmake-3.28.3 -f tools/switch/Cont
 
 Choose `deko3d` for the native renderer or `opengl` for the reference build.
 Each renderer gets its own LibUltraShip source and CMake build directory.
-The 3.5.3 Deko3D release uses the prepared renderer tree
-`95873deccb11db1ff732b54b7406582360cbb9fa` from the fork's pinned
+The 3.6.0 Deko3D release uses the prepared renderer tree
+`7969536bdf5561139c43d382aa76ae4e0bbe60b1` from the fork's pinned
 [Switch LibUltraShip base](https://github.com/Parm-1/libultraship/tree/5d84a21101872f348a4ca67efde8606410befffe).
-The `prepared` argument applies the release texture, shader and startup changes.
+The `prepared` argument applies the release texture, shader, startup and CRT changes.
 The OpenGL reference and trace builds each use their own renderer preparation.
 
 ```bash
