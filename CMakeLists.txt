@@ -165,7 +165,16 @@ if(IOS)
     if(IOS_SIGNING)
         set(CMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "YOUR_TEAM_ID")
     endif()
-    set(BUNDLE_ID "dev.parm1.ghostship.ipad")
+    option(GHOSTSHIP_IPHONE "Package the iPhone Metal build" OFF)
+    if(GHOSTSHIP_IPHONE)
+        set(BUNDLE_ID "dev.parm1.ghostship.iphone")
+        set(GHOSTSHIP_IOS_DEVICE_FAMILY 1)
+        set(GHOSTSHIP_IOS_DISPLAY_NAME "Ghostship iPhone")
+    else()
+        set(BUNDLE_ID "dev.parm1.ghostship.ipad")
+        set(GHOSTSHIP_IOS_DEVICE_FAMILY 2)
+        set(GHOSTSHIP_IOS_DISPLAY_NAME "Ghostship iPad")
+    endif()
     set(SIGN_LIBRARY ON)
     set(PROJECT_ID "${BUNDLE_ID}")
 endif()
@@ -379,7 +388,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
         MACOSX_BUNDLE_INFO_PLIST ${IOS_DIR}/plist.in
         RESOURCE "${IMAGE_FILES};${STORYBOARD_FILE};${ICON_FILES}"
         XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${BUNDLE_ID}"
-        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "2"
+        XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "${GHOSTSHIP_IOS_DEVICE_FAMILY}"
     )
 
     if(IOS_SIGNING)

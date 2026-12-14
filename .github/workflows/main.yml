@@ -53,7 +53,7 @@ jobs:
         retention-days: 1
 
   build-windows:
-    if: github.ref != 'refs/heads/port/ipad-pro'
+    if: github.ref != 'refs/heads/port/ipad-pro' && github.ref != 'refs/heads/port/iphone-metal'
     needs: generate-port-o2r
     runs-on: windows-2022
     env:
@@ -235,7 +235,7 @@ jobs:
           }
 
   build-macos:
-    if: github.ref != 'refs/heads/port/ipad-pro'
+    if: github.ref != 'refs/heads/port/ipad-pro' && github.ref != 'refs/heads/port/iphone-metal'
     needs: generate-port-o2r
     runs-on: macos-15
     steps:
@@ -297,7 +297,9 @@ jobs:
 
   build-ios:
     needs: generate-port-o2r
-    runs-on: macos-15
+    runs-on: ${{ github.ref_name == 'port/iphone-metal' && 'xcode-27' || 'macos-15' }}
+    env:
+      GHOSTSHIP_IPHONE: ${{ github.ref_name == 'port/iphone-metal' && 'ON' || 'OFF' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -326,8 +328,13 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/nlohmann-json" --strip-components=1
       - name: Build (unsigned, device arm64)
         run: |
+          if [ "$GHOSTSHIP_IPHONE" = ON ]; then
+            export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version
+          fi
           cmake -S . -B build-ios -G Xcode -DIOS=ON -DPLATFORM=OS64 -DCMAKE_BUILD_TYPE=Release \
-            -DIOS_SIGNING=OFF -DPython3_EXECUTABLE="$(which python3)" \
+            -DIOS_SIGNING=OFF -DGHOSTSHIP_IPHONE="$GHOSTSHIP_IPHONE" -DPython3_EXECUTABLE="$(which python3)" \
             -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON="$RUNNER_TEMP/nlohmann-json"
           # --target Ghostship skips dependency side-targets (zlib examples, TorchExternal)
           cmake --build build-ios --config Release --target Ghostship -- CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
@@ -338,8 +345,13 @@ jobs:
           ls -la "$APP/ghostship.o2r" || (echo "ERROR: ghostship.o2r missing from app bundle" && exit 1)
           rm -rf Payload && mkdir Payload
           cp -R "$APP" Payload/
-          test "$(plutil -extract UIDeviceFamily.0 raw "$APP/Info.plist")" = 2
-          test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = dev.parm1.ghostship.ipad
+          if [ "$GHOSTSHIP_IPHONE" = ON ]; then
+            test "$(plutil -extract UIDeviceFamily.0 raw "$APP/Info.plist")" = 1
+            test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = dev.parm1.ghostship.iphone
+          else
+            test "$(plutil -extract UIDeviceFamily.0 raw "$APP/Info.plist")" = 2
+            test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = dev.parm1.ghostship.ipad
+          fi
           test -d "$APP/Launch.storyboardc"
           lipo "$APP/Ghostship" -verify_arch arm64
           zip -qry Ghostship-unsigned.ipa Payload
@@ -347,19 +359,19 @@ jobs:
           This IPA is UNSIGNED. Install it with a sideloading tool that re-signs
           with your own Apple ID, e.g. AltStore, SideStore, or Sideloadly.
           After installing, open the Files app and drop your SM64 ROM (.z64) or a
-          prebuilt sm64.o2r into "On My iPad > Ghostship iPad" (the app extracts the
-          ROM on first launch).
+          prebuilt sm64.o2r into the app's Files folder. For LiveContainer, use
+          the installed guest's data folder instead.
           EOF
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:
-          name: Ghostship-ios
+          name: ${{ env.GHOSTSHIP_IPHONE == 'ON' && 'Ghostship-iphone' || 'Ghostship-ios' }}
           path: |
             Ghostship-unsigned.ipa
             SIDELOADING.txt
 
   build-android:
-    if: github.ref != 'refs/heads/port/ipad-pro'
+    if: github.ref != 'refs/heads/port/ipad-pro' && github.ref != 'refs/heads/port/iphone-metal'
     needs: generate-port-o2r
     runs-on: ubuntu-latest
     env:
@@ -432,7 +444,7 @@ jobs:
           path: Ghostship.apk
 
   build-linux:
-    if: github.ref != 'refs/heads/port/ipad-pro'
+    if: github.ref != 'refs/heads/port/ipad-pro' && github.ref != 'refs/heads/port/iphone-metal'
     needs: generate-port-o2r
     runs-on: ubuntu-latest
     steps:

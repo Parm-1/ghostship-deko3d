@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>English</string>
 	<key>CFBundleDisplayName</key>
-	<string>Ghostship iPad</string>
+	<string>${GHOSTSHIP_IOS_DISPLAY_NAME}</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleGetInfoString</key>
@@ -38,7 +38,7 @@
 	<string></string>
 	<key>UIDeviceFamily</key>
 	<array>
-		<integer>2</integer>
+		<integer>${GHOSTSHIP_IOS_DEVICE_FAMILY}</integer>
 	</array>
 	<key>UIRequiresFullScreen</key>
 	<true/>
