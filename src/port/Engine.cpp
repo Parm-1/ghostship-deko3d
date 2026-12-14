@@ -282,8 +282,8 @@ OTRVersion DetectOTRVersion(std::string fileName) {
 }
 
 bool VerifyArchiveVersion(OTRVersion version) {
-    // Fork releases 3.0 through 3.3 use the upstream 3.0 game archive format.
-    if (version.major == 3 && version.minor <= 3) {
+    // Switch releases through 3.6 use the same game archive format.
+    if (version.major == 3 && version.minor <= 6) {
         return true;
     }
     return version.major == gBuildVersionMajor && version.minor == gBuildVersionMinor;

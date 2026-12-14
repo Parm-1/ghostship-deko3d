@@ -332,12 +332,13 @@ void GhostshipMenu::AddMenuSettings() {
         .RaceDisable(false)
         .Options(ComboboxOptions().Tooltip("Sets the applied Texture Filtering.").ComboMap(textureFilteringMap));
 #ifdef GHOSTSHIP_SWITCH_DEKO3D
-    AddWidget(path, "CRT Filter", WIDGET_CVAR_CHECKBOX)
+    AddWidget(path, "CRT Filter", WIDGET_CVAR_COMBOBOX)
         .CVar("gEnhancements.Graphics.CrtFilter")
         .RaceDisable(false)
-        .Options(CheckboxOptions().Tooltip(
-            "Applies faint scanlines and slight screen curvature to the game image. "
-            "Requires the Switch deko3d renderer."));
+        .Options(ComboboxOptions()
+                     .Tooltip("Applies curvature and scanlines to the game image.")
+                     .ComboMap({ { 0, "Off" }, { 1, "Subtle" }, { 2, "Strong" } })
+                     .DefaultIndex(0));
 #endif
 
     path.column = SECTION_COLUMN_2;
