@@ -2,7 +2,7 @@
 
 A Nintendo Switch fork of [HarbourMasters' Ghostship](https://github.com/HarbourMasters/Ghostship) with a native deko3d renderer tuned for stock Switch clocks. The release defaults to **unlimited draw distance and disabled model LODs**, including when using the optional **SM64 Reloaded HD** texture pack.
 
-[**Download the latest Switch release**](https://github.com/Parm-1/ghostship-deko3d/releases/latest) · [Build from source](docs/switch-build.md)
+[**Download the latest Switch release**](https://github.com/Parm-1/ghostship-deko3d/releases/latest) · [Build from source](https://github.com/Parm-1/ghostship-deko3d/blob/switch-deko3d-3.6.0/docs/switch-build.md)
 
 ## Install on Switch
 
@@ -11,7 +11,7 @@ A Nintendo Switch fork of [HarbourMasters' Ghostship](https://github.com/Harbour
 3. Open `Ghostship.nro` from full-memory Homebrew Menu. If you use title takeover, hold **R** while launching an installed game to open Homebrew Menu.
 4. To move an existing save, copy the `saves/` directory from a compatible Ghostship 3.0.0 install into the new folder before playing.
 
-The 3.5.1 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and 53 embedded Deko3D shader programs. Existing compatible `sm64.o2r` game archives work with this release. The game holds a black screen while the renderer and game initialize. Version 3.5.1 defers the startup presentation when the app opens in the background and keeps missing files out of the archive index.
+The 3.6.0 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and 53 embedded Deko3D shader programs. Existing compatible `sm64.o2r` game archives work with this release. The game holds a black screen while the renderer and game initialize. Version 3.6.0 includes render fixes in Whomp’s Fortress and nine other areas. The right edge of the Piranha Plant stairs overlaps the brick slope at both levels of detail, closing the gaps visible between treads. Both breakable walls retain a subtle diagonal line. Enable or disable Whomp King’s scaled shadow under **Enhancements → Fixes → Fix Whomp King Shadow**.
 
 ## Optional HD textures
 
@@ -28,11 +28,28 @@ The tested HD setup uses Reloaded textures with the original model geometry. Cus
 | **ZL or ZR** | Perform the original left-trigger action |
 | **Enhancements → Graphics → Disable Draw Distance** | On, for unlimited object draw distance |
 | **Enhancements → Graphics → Disable LoD** | On, to keep full-detail models at a distance |
-| **Settings → Graphics → CRT Filter** | On, with faint scanlines and slight screen curvature |
+| **Settings → Graphics → CRT Filter** | Subtle by default in the ZIP. Choose Off, Subtle, or Strong |
 | **Stock Performance**, internal resolution, and VSync | Stock clocks, 1×, and VSync on |
 | **Interpolation** | 60 FPS target with the original 30 Hz game simulation |
 
 Version 3.1.0 fixes visible terrain cracks at the Whomp’s Fortress entrance and along the Thwomp stairs. The 3.1.0 release was exercised in Ryujinx. The previous 3.0.0 release was also played on a physical Switch with Reloaded HD and full visibility. [3.1.0 release notes](https://github.com/Parm-1/ghostship-deko3d/releases/tag/switch-deko3d-3.1.0)
+
+## 3.6.0 benchmark versus 3.5.3
+
+Fourteen fresh Ryujinx 1.4.0 runs covered six courses and Castle Grounds at 1080p docked and 720p handheld, with stock and Reloaded HD textures. The table measures emulator presentation-path returns at a 60 FPS interpolation target. P99 is the 99th-percentile interval between returns. Both input packages were tested as shipped, with the disk shader cache cleared for the cold runs. CRT was off for the version comparisons.
+
+| Route | 3.5.3 returns/s / P99 ms | 3.6.0 returns/s / P99 ms | 3.5.3 / 3.6.0 worst ms | Gaps over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| 1080p · Reloaded HD · Bob-omb, Whomp’s Fortress, Cool Cool Mountain | 59.0 / 33.0 | 60.0 / 16.7 | 51.9 / 65.2 | 2 / 1 |
+| 1080p · Reloaded HD · Snowman’s Land, Wet-Dry World, Tall Tall Mountain | 60.0 / 16.7 | 60.0 / 16.7 | 50.7 / 24.2 | 1 / 0 |
+| 1080p · Stock textures · Bob-omb, Cool Cool Mountain, Snowman’s Land | 60.0 / 16.7 | 59.8 / 16.7 | 33.3 / 196.6 | 0 / 1 |
+| 720p · Stock textures · Bob-omb, Whomp’s Fortress, Cool Cool Mountain | 60.0 / 16.8 | 60.0 / 16.7 | 33.7 / 17.1 | 0 / 0 |
+| 1080p · Reloaded HD · Bob-omb, Whomp’s Fortress, Cool Cool Mountain · Shipped cache | 60.0 / 16.7 | 59.9 / 16.7 | 22.0 / 90.8 | 0 / 2 |
+| 1080p · Stock textures · Normal File Select and Castle Grounds | 59.9 / 16.7 | 59.9 / 16.7 | 61.2 / 33.3 | 1 / 0 |
+
+On the first cold HD route, 3.6.0 reduced P99 from **33.0 ms to 16.7 ms** and successful runtime shader stage compilations from **39 to 0**. With the shipped disk caches, that route had **16.7 ms P99 in both versions**. All three CRT presets rounded to **60.0 returns/s** on the same HD route in single trials. The longest 3.6.0 gameplay gap was **196.6 ms** during stock-texture Bob-omb movement at 1080p. Physical Switch timing remains unverified.
+
+[Full benchmark report](https://github.com/Parm-1/ghostship-deko3d/releases/download/switch-deko3d-3.6.0/Benchmarks-3.6.0.md) · [Frame-time CSV](https://github.com/Parm-1/ghostship-deko3d/releases/download/switch-deko3d-3.6.0/Frame-times-3.6.0.csv)
 
 ## 3.5.0 performance versus original Switch OpenGL
 
@@ -53,8 +70,8 @@ Ryujinx measured interpolated presentation-path returns at a 60 FPS target. Dock
 
 ## Development
 
-- [Build the Switch fork from source](docs/switch-build.md) for the pinned SDK and renderer instructions.
-- To reproduce 3.1.0, check out the release tag and use the published LibUltraShip tree as `GHOSTSHIP_SWITCH_LIBULTRASHIP_SOURCE_DIR`. [Pinned 3.1.0 renderer source](https://github.com/Parm-1/libultraship/tree/5d84a21101872f348a4ca67efde8606410befffe)
+- [Build the Switch fork from source](https://github.com/Parm-1/ghostship-deko3d/blob/switch-deko3d-3.6.0/docs/switch-build.md) for the pinned SDK and renderer instructions.
+- Prepare the pinned Deko3D renderer and embedded shader bundle before building the Switch release. [Prepared Switch shaders](https://github.com/Parm-1/ghostship-deko3d/blob/switch-deko3d-3.6.0/docs/switch-prepared-shaders.md)
 - [Visit HarbourMasters' Ghostship](https://github.com/HarbourMasters/Ghostship) for desktop releases and upstream documentation.
 
 ## Credits
