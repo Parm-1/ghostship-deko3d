@@ -361,9 +361,15 @@ void GhostshipMenu::AddMenuSettings() {
         .RaceDisable(false)
         .Options(ComboboxOptions().Tooltip("Sets the applied Texture Filtering.").ComboMap(textureFilteringMap));
 #if defined(__IOS__)
-    AddWidget(path, "CRT Filter", WIDGET_CVAR_COMBOBOX)
-        .CVar(Fast::MetalCrt::Filter)
+    static int32_t crtPreset = Fast::MetalCrt::Off;
+    AddWidget(path, "CRT Filter", WIDGET_COMBOBOX)
+        .ValuePointer(&crtPreset)
         .RaceDisable(false)
+        .PreFunc([](WidgetInfo&) { crtPreset = Fast::MetalCrt::GetPreset(*ShipCompat::GetConsoleVariables()); })
+        .Callback([](WidgetInfo&) {
+            Fast::MetalCrt::SetPreset(*ShipCompat::GetConsoleVariables(), crtPreset);
+            ShipCompat::GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+        })
         .Options(ComboboxOptions()
                      .Tooltip("Enhanced presets add glow, a phosphor mask and colour controls to the curved picture.")
                      .ComboMap({ { Fast::MetalCrt::Off, "Off" },
@@ -375,7 +381,7 @@ void GhostshipMenu::AddMenuSettings() {
     AddWidget(path, "CRT Adjustments", WIDGET_CUSTOM)
         .RaceDisable(false)
         .PreFunc([](WidgetInfo& info) {
-            info.isHidden = !Fast::MetalCrt::IsEnhanced(CVarGetInteger(Fast::MetalCrt::Filter, Fast::MetalCrt::Off));
+            info.isHidden = !Fast::MetalCrt::IsEnhanced(Fast::MetalCrt::GetPreset(*ShipCompat::GetConsoleVariables()));
         })
         .CustomFunction([](WidgetInfo&) {
             if (!ImGui::CollapsingHeader("CRT Adjustments")) {
