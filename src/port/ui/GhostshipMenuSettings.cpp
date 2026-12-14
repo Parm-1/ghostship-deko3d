@@ -7,6 +7,9 @@
 #include "TouchControls.h"
 #include "UIWidgets.hpp"
 #include <spdlog/fmt/fmt.h>
+#ifdef __IOS__
+#include <fast/MetalCrt.h>
+#endif
 
 extern "C" {
 #include "variables.h"
@@ -359,12 +362,53 @@ void GhostshipMenu::AddMenuSettings() {
         .Options(ComboboxOptions().Tooltip("Sets the applied Texture Filtering.").ComboMap(textureFilteringMap));
 #if defined(__IOS__)
     AddWidget(path, "CRT Filter", WIDGET_CVAR_COMBOBOX)
-        .CVar("gEnhancements.Graphics.CrtFilter")
+        .CVar(Fast::MetalCrt::Filter)
         .RaceDisable(false)
         .Options(ComboboxOptions()
-                     .Tooltip("Curvature and scanlines for the game image.")
-                     .ComboMap({ { 0, "Off" }, { 1, "Subtle" }, { 2, "Strong" } })
-                     .DefaultIndex(0));
+                     .Tooltip("Enhanced presets add glow, a phosphor mask and colour controls to the curved picture.")
+                     .ComboMap({ { Fast::MetalCrt::Off, "Off" },
+                                 { Fast::MetalCrt::Subtle, "Subtle" },
+                                 { Fast::MetalCrt::Strong, "Strong" },
+                                 { Fast::MetalCrt::EnhancedSubtle, "Enhanced Subtle" },
+                                 { Fast::MetalCrt::EnhancedStrong, "Enhanced Strong" } })
+                     .DefaultIndex(Fast::MetalCrt::Off));
+    AddWidget(path, "CRT Adjustments", WIDGET_CUSTOM)
+        .RaceDisable(false)
+        .PreFunc([](WidgetInfo& info) {
+            info.isHidden = !Fast::MetalCrt::IsEnhanced(CVarGetInteger(Fast::MetalCrt::Filter, Fast::MetalCrt::Off));
+        })
+        .CustomFunction([](WidgetInfo&) {
+            if (!ImGui::CollapsingHeader("CRT Adjustments")) {
+                return;
+            }
+            static constexpr struct {
+                const char* label;
+                const char* key;
+                const char* tooltip;
+            } effects[] = {
+                { "Bloom", Fast::MetalCrt::Bloom, "Glow around bright colours and highlights." },
+                { "Halation", Fast::MetalCrt::Halation, "Softer light scattered through the glass." },
+                { "Beam", Fast::MetalCrt::Beam, "Scanline contrast, with thicker beams in bright areas." },
+                { "Phosphor Mask", Fast::MetalCrt::Mask, "Fine red, green and blue stripes." },
+                { "Colour Correction", Fast::MetalCrt::Color, "Warmer whites and vintage contrast." },
+                { "Deconvergence", Fast::MetalCrt::Deconvergence, "Slight RGB separation towards the edges." },
+                { "Curvature", Fast::MetalCrt::Curvature, "Bow the edges of the screen." },
+            };
+            for (const auto& effect : effects) {
+                CVarSliderFloat(effect.label, effect.key, FloatSliderOptions()
+                                                             .IsPercentage()
+                                                             .Max(1.5f)
+                                                             .DefaultValue(1.0f)
+                                                             .ShowButtons(false)
+                                                             .Tooltip(effect.tooltip));
+            }
+            if (UIWidgets::Button("Reset CRT Adjustments")) {
+                for (const auto& effect : effects) {
+                    CVarClear(effect.key);
+                }
+                ShipCompat::GetWindow()->GetGui()->SaveConsoleVariablesNextFrame();
+            }
+        });
 #elif defined(GHOSTSHIP_SWITCH_DEKO3D)
     AddWidget(path, "CRT Filter", WIDGET_CVAR_CHECKBOX)
         .CVar("gEnhancements.Graphics.CrtFilter")
