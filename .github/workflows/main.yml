@@ -327,7 +327,9 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/nlohmann-json" --strip-components=1
       - name: Build (unsigned, device arm64)
         run: |
+          # Keep host Homebrew packages (notably libzip) out of the device build.
           cmake -S . -B build-ios -G Xcode -DIOS=ON -DPLATFORM=OS64 -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY \
             -DIOS_SIGNING=OFF -DPython3_EXECUTABLE="$(which python3)" \
             -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON="$RUNNER_TEMP/nlohmann-json"
           # --target Ghostship skips dependency side-targets (zlib examples, TorchExternal)
