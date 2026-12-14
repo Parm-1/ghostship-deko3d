@@ -1254,9 +1254,7 @@ void mode_8_directions_camera(struct Camera *c) {
  * Handles C-button rotation, right analog stick, L-trigger centering,
  * auto-rotation, vertical control, and wall avoidance.
  */
-static s32 set_mode_c_up(struct Camera *c);
-
-void mode_custom_camera(struct Camera *c, f32 yOff, f32 additionalDistance, s8 limitedAngle, s8 autoRotate, s8 dynamic, bool freeOrbit) {
+void mode_custom_camera(struct Camera *c, f32 yOff, f32 additionalDistance, s8 limitedAngle, s8 autoRotate, s8 dynamic) {
     Vec3f pos;
     s16 oldAreaYaw = sAreaYaw;
     s16 avoidYaw;
@@ -1272,7 +1270,7 @@ void mode_custom_camera(struct Camera *c, f32 yOff, f32 additionalDistance, s8 l
     }
 
     // C-button L/R rotation (fallback for keyboard users, skipped when right stick is active)
-    if (!rightStickActive || freeOrbit) {
+    if (!rightStickActive) {
         if (IMPROVED_C_BUTTON_CAMERA) {
             if (MANUAL_CAMERA_SOUNDS && (gPlayer1Controller->buttonPressed & (L_CBUTTONS | R_CBUTTONS))) {
                 play_sound_cbutton_side();
@@ -1316,34 +1314,20 @@ void mode_custom_camera(struct Camera *c, f32 yOff, f32 additionalDistance, s8 l
                 ));
     }
 
-    if (freeOrbit) {
-        if (gPlayer1Controller->buttonPressed & U_CBUTTONS) {
-            if (gCameraMovementFlags & CAM_MOVE_ZOOMED_OUT) {
-                gCameraMovementFlags &= ~CAM_MOVE_ZOOMED_OUT;
-                play_sound_cbutton_up();
-            } else {
-                set_mode_c_up(c);
-            }
-        }
-        if (gPlayer1Controller->buttonPressed & D_CBUTTONS) {
-            gCameraMovementFlags |= CAM_MOVE_ZOOMED_OUT;
-            play_sound_cbutton_down();
-        }
-    }
-    lakitu_zoom(0, (freeOrbit || VERTICAL_ANALOG_CAMERA) ? 0 : 0x900);
+    lakitu_zoom(0, VERTICAL_ANALOG_CAMERA ? 0 : 0x900);
 
     if (limitedAngle) {
         sLakituPitch = MIN(MAX(sLakituPitch, -VERTICAL_MIN), VERTICAL_MAX_LIMITED);
     }
 
-    c->nextYaw = update_custom_camera(c, c->focus, pos, yOff, additionalDistance, dynamic && !freeOrbit);
+    c->nextYaw = update_custom_camera(c, c->focus, pos, yOff, additionalDistance, dynamic);
     c->pos[0] = pos[0];
     c->pos[1] = pos[1];
     c->pos[2] = pos[2];
     sAreaYawChange = sAreaYaw - oldAreaYaw;
     set_camera_height(c, pos[1]);
 
-    if (dynamic && !freeOrbit) {
+    if (dynamic) {
         s32 wallStatus = rotate_camera_around_walls(c, c->pos, &avoidYaw, 0x600);
         if (wallStatus == 3) {
             // Wall is directly blocking Mario — rotate aggressively
@@ -2687,7 +2671,7 @@ void store_lakitu_cam_info_for_c_up(struct Camera *c) {
  *
  * @see update_mario_inputs
  */
-static s32 set_mode_c_up(struct Camera *c) {
+s32 set_mode_c_up(struct Camera *c) {
     if (!(gCameraMovementFlags & CAM_MOVE_C_UP_MODE)) {
         gCameraMovementFlags |= CAM_MOVE_C_UP_MODE;
         store_lakitu_cam_info_for_c_up(c);
@@ -3168,26 +3152,19 @@ void update_lakitu(struct Camera *c) {
  * Routes to mode_custom_camera with per-context parameters.
  * Clamps pitch in enclosed/indoor areas to prevent wall clipping.
  */
-void manual_cam_modes(struct Camera *c, bool freeOrbit) {
+void manual_cam_modes(struct Camera *c) {
     switch (c->mode) {
         case CAMERA_MODE_8_DIRECTIONS:
-            mode_custom_camera(c, 150.0f, 256.0f, TRUE, FALSE, TRUE, freeOrbit);
+            mode_custom_camera(c, 150.0f, 256.0f, TRUE, FALSE, TRUE);
             break;
         case CAMERA_MODE_BEHIND_MARIO:
-            mode_custom_camera(c, -75.0f, 0.0f, FALSE, !freeOrbit, TRUE, freeOrbit);
-            break;
-        case CAMERA_MODE_SLIDE_HOOT:
-            if (freeOrbit) {
-                mode_slide_camera(c);
-                break;
-            }
-            mode_custom_camera(c, 150.0f, 0.0f, FALSE, TRUE, TRUE, FALSE);
+            mode_custom_camera(c, -75.0f, 0.0f, FALSE, TRUE, TRUE);
             break;
         case CAMERA_MODE_C_UP:
             mode_c_up_camera(c);
             break;
         case CAMERA_MODE_WATER_SURFACE:
-            mode_custom_camera(c, 75.0f, 0.0f, FALSE, !freeOrbit, TRUE, freeOrbit);
+            mode_custom_camera(c, 75.0f, 0.0f, FALSE, TRUE, TRUE);
             break;
         case CAMERA_MODE_INSIDE_CANNON:
             mode_cannon_camera(c);
@@ -3198,10 +3175,10 @@ void manual_cam_modes(struct Camera *c, bool freeOrbit) {
         case CAMERA_MODE_SPIRAL_STAIRS:
         case CAMERA_MODE_PARALLEL_TRACKING:
             sLakituPitch = MIN(MAX(sLakituPitch, -VERTICAL_MIN), VERTICAL_MAX_LIMITED);
-            mode_custom_camera(c, 150.0f, 0.0f, TRUE, !freeOrbit, TRUE, freeOrbit);
+            mode_custom_camera(c, 150.0f, 0.0f, TRUE, TRUE, TRUE);
             break;
         default:
-            mode_custom_camera(c, 150.0f, 0.0f, FALSE, !freeOrbit, TRUE, freeOrbit);
+            mode_custom_camera(c, 150.0f, 0.0f, FALSE, TRUE, TRUE);
             break;
     }
 }
@@ -3294,11 +3271,8 @@ void update_camera(struct Camera *c) {
         if (sSelectionFlags & CAM_MODE_MARIO_ACTIVE) {
             // Alternate camera mode (R-trigger toggled)
             switch (ALTERNATE_CAMERA_MODE) {
-                case 3:
-                    manual_cam_modes(c, true);
-                    break;
                 case 2:
-                    manual_cam_modes(c, false);
+                    manual_cam_modes(c);
                     break;
                 case 1:
                 default:
@@ -3327,11 +3301,8 @@ void update_camera(struct Camera *c) {
         } else {
             // Default camera mode
             switch (DEFAULT_CAMERA_MODE) {
-                case 3:
-                    manual_cam_modes(c, true);
-                    break;
                 case 2:
-                    manual_cam_modes(c, false);
+                    manual_cam_modes(c);
                     break;
                 case 1:
                 default:

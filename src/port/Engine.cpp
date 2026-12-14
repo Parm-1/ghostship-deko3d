@@ -1054,9 +1054,23 @@ void GameEngine::FinishInit() {
     context->GetChildren().Add(audio);
     AudioSetAudioComponent(audio);
 #ifdef __IOS__
-    SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "ambient");
+    // Use the same playback audio session as the working iPad builds. The
+    // lifecycle handler releases the audio device when the app backgrounds.
+    // An earlier failure to open audio could have saved the Null backend.
+    auto config = ShipCompat::GetConfig();
+    auto settings = ShipCompat::GetConsoleVariables();
+    constexpr auto audioRecoveryVersion = "gSettings.IPadAudioRecoveryVersion";
+    if (settings->GetInteger(audioRecoveryVersion, 0) < 1 && config->GetString("Window.AudioBackend") == "null") {
+        config->SetString("Window.AudioBackend", "sdl");
+    }
 #endif
     audio->Init();
+#ifdef __IOS__
+    if (audio->GetCurrentAudioBackend() == Ship::AudioBackend::SDL) {
+        settings->SetInteger(audioRecoveryVersion, 1);
+        settings->Save();
+    }
+#endif
 #ifdef __SWITCH__
     Ship::Switch::Init(Ship::PostInitPhase);
 #endif

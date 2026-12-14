@@ -22,7 +22,7 @@ extern "C" void InstallIPadCameraBindings(void) {
     auto deck = ShipCompat::GetControlDeck();
     auto settings = ShipCompat::GetConsoleVariables();
     constexpr auto layoutVersion = "gSettings.IPadCameraLayoutVersion";
-    if (settings->GetInteger(layoutVersion, 0) >= 1) {
+    if (settings->GetInteger(layoutVersion, 0) >= 2) {
         return;
     }
     constexpr uint8_t port = 0;
@@ -50,7 +50,7 @@ extern "C" void InstallIPadCameraBindings(void) {
         int dpad;
         int camera;
         SDL_GameControllerButton input;
-        SDL_GameControllerAxis oldAxis;
+        SDL_GameControllerAxis stickAxis;
         int direction;
     };
     constexpr DirectionBinding directions[] = {
@@ -60,15 +60,21 @@ extern "C" void InstallIPadCameraBindings(void) {
         { BTN_DRIGHT, BTN_CRIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, SDL_CONTROLLER_AXIS_RIGHTX, 1 },
     };
     for (const auto& binding : directions) {
-        remove(binding.dpad, button(binding.dpad, binding.input));
-        remove(binding.camera, axis(binding.camera, binding.oldAxis, binding.direction));
-        add(binding.camera, button(binding.camera, binding.input));
+        remove(binding.camera, button(binding.camera, binding.input));
+        add(binding.dpad, button(binding.dpad, binding.input));
+        add(binding.camera, axis(binding.camera, binding.stickAxis, binding.direction));
     }
     remove(BTN_R, axis(BTN_R, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 1));
     add(BTN_R, button(BTN_R, SDL_CONTROLLER_BUTTON_RIGHTSTICK));
     add(BTN_Z, axis(BTN_Z, SDL_CONTROLLER_AXIS_TRIGGERLEFT, 1));
     add(BTN_Z, axis(BTN_Z, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 1));
-    settings->SetInteger(layoutVersion, 1);
+    // Retire the old Free Orbit selection on existing installs.
+    for (const char* key : { "gEnhancements.Camera.DefaultMode", "gEnhancements.Camera.AlternateMode" }) {
+        if (settings->GetInteger(key, 0) == 3) {
+            settings->SetInteger(key, 0);
+        }
+    }
+    settings->SetInteger(layoutVersion, 2);
     settings->Save();
 }
 #endif

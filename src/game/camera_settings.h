@@ -2,12 +2,7 @@
 #define CAMERA_SETTINGS_H
 #include "port/features/Features.h"
 
-#if defined(__IOS__)
-#define DEFAULT_CAMERA_MODE_FALLBACK 3
-#else
-#define DEFAULT_CAMERA_MODE_FALLBACK 0
-#endif
-#define DEFAULT_CAMERA_MODE Port_FeatureInt("camera.default_mode", DEFAULT_CAMERA_MODE_FALLBACK)
+#define DEFAULT_CAMERA_MODE Port_FeatureInt("camera.default_mode", 0)
 #define ALTERNATE_CAMERA_MODE Port_FeatureInt("camera.alternate_mode", 0)
 #define HORIZONTAL_ANALOG_CAMERA Port_FeatureInt("camera.horizontal_analog", 0)
 #define VERTICAL_ANALOG_CAMERA Port_FeatureInt("camera.vertical_analog", 0)
