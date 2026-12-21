@@ -182,7 +182,7 @@ constexpr VertexCorrection fortressCorrections[] = {
     { "07003668", { 3226, 1076, -3071 }, { 3226, 1075, -3071 } },
 };
 
-// Matching boundary edges in a single display list differ by one unit.
+// Correct known gaps between matching boundary edges.
 // Limit fixes to the original resource and position. Nearby vertices in
 // other meshes can be deliberately separate, even a single unit apart.
 constexpr VertexCorrection levelCorrections[] = {
@@ -190,6 +190,19 @@ constexpr VertexCorrection levelCorrections[] = {
     { "levels/bitdw/bitdw_seg7_vertex_070025D8", { 102, 819, -304 }, { 102, 819, -305 } },
     { "levels/bitdw/bitdw_seg7_vertex_07002D98", { 466, -1225, -303 }, { 466, -1225, -304 } },
     { "levels/bitdw/bitdw_seg7_vertex_07003D60", { -1074, 102, 52 }, { -1074, 102, 51 } },
+    // The Dark World walkway meets the support at world x = -2040.
+    // Its taper starts at y = 718 and recedes 300 units over an 807-unit drop.
+    // Keep the lower end just inside that slope, including both copies of the tip.
+    { "levels/bitdw/bitdw_seg7_vertex_0700AA18", { 1126, 0, 0 }, { 1128, 8, 0 } },
+    { "levels/bitdw/bitdw_seg7_vertex_0700AA18", { 1126, 0, 410 }, { 1128, 8, 410 } },
+    { "levels/bitdw/bitdw_seg7_vertex_0700AA18", { 1126, 102, 0 }, { 1128, 102, 0 } },
+    { "levels/bitdw/bitdw_seg7_vertex_0700AA18", { 1126, 102, 410 }, { 1128, 102, 410 } },
+    { "levels/bitdw/bitdw_seg7_vertex_0700AA18", { 1189, -168, 94 }, { 1195, -168, 94 } },
+    { "levels/bitdw/bitdw_seg7_vertex_0700AA18", { 1189, -168, 315 }, { 1195, -168, 315 } },
+    { "levels/bitdw/bitdw_seg7_vertex_0700AAF8", { 1126, 0, 0 }, { 1128, 8, 0 } },
+    { "levels/bitdw/bitdw_seg7_vertex_0700AAF8", { 1126, 0, 410 }, { 1128, 8, 410 } },
+    { "levels/bitdw/bitdw_seg7_vertex_0700AAF8", { 1126, 102, 0 }, { 1128, 102, 0 } },
+    { "levels/bitdw/bitdw_seg7_vertex_0700AAF8", { 1126, 102, 410 }, { 1128, 102, 410 } },
     { "levels/bitfs/bitfs_seg7_vertex_07006C58", { 256, -152, -511 }, { 256, -153, -511 } },
     { "levels/bitfs/bitfs_seg7_vertex_07006C58", { 256, -152, 512 }, { 256, -153, 512 } },
     { "levels/bitfs/bitfs_seg7_vertex_07006D58", { -460, 511, 205 }, { -460, 512, 205 } },
@@ -214,6 +227,57 @@ constexpr VertexCorrection levelCorrections[] = {
     { "levels/ttm/ttm_seg7_vertex_0700D398", { -511, -102, -273 }, { -511, -102, -272 } },
 };
 
+// The two Dark World platforms project their stone textures from above.
+// On vertical faces this samples a single line. Extend the top UVs down
+// the wall perpendicular to the existing horizontal texture direction.
+void FixDarkWorldWalls(std::string_view id, std::span<Vtx> vertices) {
+    const bool base = id == "6F50" || id == "8480";
+    const bool end = id == "7050" || id == "8580";
+    const bool side = id == "7210" || id == "7300" || id == "8740" || id == "8830";
+    const bool front = id == "7430" || id == "8970";
+    const bool lip = id == "7530" || id == "8A70";
+    if (!base && !end && !side && !front && !lip) {
+        return;
+    }
+    const size_t expected = lip ? 8 : (side && id != "8830" ? 15 : 16);
+    if (vertices.size() != expected) {
+        return;
+    }
+
+    // Mixed buffers end with horizontal or sloped faces. Leave those intact.
+    const size_t walls = end ? 4 : id == "7300" ? 11 : id == "8830" ? 12 : expected;
+    // Skip archives that already provide distinct UVs along the vertical axis.
+    const auto faces = vertices.first(walls);
+    const bool collapsed = std::any_of(faces.begin(), faces.end(), [&](const Vtx& a) {
+        return std::any_of(faces.begin(), faces.end(), [&](const Vtx& b) {
+            return a.v.ob[0] == b.v.ob[0] && a.v.ob[2] == b.v.ob[2] && a.v.ob[1] != b.v.ob[1] &&
+                   a.v.tc[0] == b.v.tc[0] && a.v.tc[1] == b.v.tc[1];
+        });
+    });
+    if (!collapsed) {
+        return;
+    }
+    for (size_t i = 0; i < walls; ++i) {
+        auto& vertex = vertices[i];
+        const auto& pos = vertex.v.ob;
+        auto& uv = vertex.v.tc;
+        if (base || end) {
+            const int offset = (102 - pos[1]) * 5 / 4;
+            uv[0] += offset;
+            uv[1] += (end || i >= 12) ? -offset : offset;
+        } else {
+            const int top = pos[0] <= -818 ? 1126 : 922;
+            const int offset = (top - pos[1]) * 5;
+            if (side) {
+                uv[0] += offset / 2;
+                uv[1] -= offset / 2;
+            } else {
+                uv[1] += offset;
+            }
+        }
+    }
+}
+
 } // namespace
 
 std::shared_ptr<Ship::IResource> VertexFactoryV0::ReadResource(std::shared_ptr<Ship::File> file,
@@ -235,6 +299,10 @@ std::shared_ptr<Ship::IResource> VertexFactoryV0::ReadResource(std::shared_ptr<S
                                                               ? std::span<const VertexCorrection>(fortressCorrections)
                                                               : std::span<const VertexCorrection>(levelCorrections);
     auto vertices = std::static_pointer_cast<Fast::Vertex>(resource);
+    constexpr std::string_view darkWorld = "levels/bitdw/bitdw_seg7_vertex_0700";
+    if (path.starts_with(darkWorld)) {
+        FixDarkWorldWalls(path.substr(darkWorld.size()), vertices->VertexList);
+    }
     Vtx* first = nullptr;
     const auto count = vertices->GetPointerSize() / sizeof(Vtx);
     for (const auto& correction : corrections) {
