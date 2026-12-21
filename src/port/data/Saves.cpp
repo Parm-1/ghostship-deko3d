@@ -217,6 +217,10 @@ void SaveFileDoSave(int32_t fileIndex) {
     j["mods"] = SaveModData::Commit(fileIndex);
     file << j.dump(1);
     file.close();
+    if (file) {
+        // Game Over restores slot 1. The JSON path returns before the EEPROM backup copy.
+        RestoreSaveFileData(fileIndex, 0);
+    }
 }
 
 void SaveFileSaveAchievements(int32_t fileIndex) {
@@ -320,6 +324,9 @@ void SaveMainMenuData(void) {
     json j = gSaveBuffer.menuData[0];
     file << j.dump(1);
     file.close();
+    if (file) {
+        RestoreMainMenuData(0);
+    }
 }
 }
 
