@@ -6,6 +6,7 @@
 #include "game_init.h"
 #include "memory.h"
 #include "print.h"
+#include "port/features/Features.h"
 #include "segment2.h"
 #include "ingame_menu.h"
 
@@ -19,6 +20,7 @@ struct TextLabel {
     u32 y;
     s16 length;
     char buffer[50];
+    u8 wideCounter;
 };
 
 /**
@@ -214,8 +216,19 @@ void print_text_fmt_int(s32 x, s32 y, const char *str, s32 n) {
         c = str[srcIndex];
     }
 
+    sTextLabels[sTextLabelsCount]->wideCounter = FALSE;
     sTextLabels[sTextLabelsCount]->length = len;
     sTextLabelsCount++;
+}
+
+// Replacement digits can fill the entire 16x16 cell. Keep timer fields,
+// centred text and the original font on their existing 12-unit advance.
+void print_hud_counter(s32 x, s32 y, s32 value) {
+    const s16 index = sTextLabelsCount;
+    print_text_fmt_int(x, y, "%d", value);
+    if (sTextLabelsCount > index) {
+        sTextLabels[index]->wideCounter = Port_FeatureInt("graphics.alt_assets", 0) != 0;
+    }
 }
 
 /**
@@ -245,6 +258,7 @@ void print_text(s32 x, s32 y, const char *str) {
         c = str[srcIndex];
     }
 
+    sTextLabels[sTextLabelsCount]->wideCounter = FALSE;
     sTextLabels[sTextLabelsCount]->length = length;
     sTextLabelsCount++;
 }
@@ -275,6 +289,7 @@ void print_text_centered(s32 x, s32 y, const char *str) {
         c = str[srcIndex];
     }
 
+    sTextLabels[sTextLabelsCount]->wideCounter = FALSE;
     sTextLabels[sTextLabelsCount]->length = length;
     sTextLabels[sTextLabelsCount]->x = x - length * 12 / 2;
     sTextLabels[sTextLabelsCount]->y = y;
@@ -405,7 +420,13 @@ void render_text_labels(void) {
         for (j = 0; j < sTextLabels[i]->length; j++) {
             glyphIndex = char_to_glyph_index(sTextLabels[i]->buffer[j]);
 
-            if (glyphIndex != GLYPH_SPACE) {
+            if (sTextLabels[i]->wideCounter && glyphIndex >= 0 && glyphIndex <= 9) {
+                add_glyph_texture(glyphIndex);
+                // Clamp the render tile so the top of a digit cannot wrap below its baseline.
+                gDPSetTile(gDisplayListHead++, G_IM_FMT_RGBA, G_IM_SIZ_16b, 4, 0, G_TX_RENDERTILE, 0,
+                           G_TX_CLAMP, 4, G_TX_NOLOD, G_TX_CLAMP, 4, G_TX_NOLOD);
+                render_textrect(sTextLabels[i]->x + j * 4, sTextLabels[i]->y, j);
+            } else if (glyphIndex != GLYPH_SPACE) {
 #ifdef VERSION_EU
                 // Beta Key was removed by EU, so glyph slot reused.
                 // This produces a colorful Ü.

@@ -25,6 +25,7 @@
 #define GLYPH_DOUBLE_QUOTE    57
 #define GLYPH_UMLAUT          58
 
+extern_s void print_hud_counter(s32 x, s32 y, s32 value);
 extern_s void print_text_fmt_int(s32 x, s32 y, const char *str, s32 n);
 extern_s void print_text(s32 x, s32 y, const char *str);
 extern_s void print_text_centered(s32 x, s32 y, const char *str);

@@ -268,7 +268,7 @@ void render_hud_power_meter(void) {
 void render_hud_mario_lives(void) {
     print_text(OTRGetDimensionFromLeftEdgeOverride(22), HUD_TOP_Y, ","); // 'Mario Head' glyph
     print_text(OTRGetDimensionFromLeftEdgeOverride(38), HUD_TOP_Y, "*"); // 'X' glyph
-    print_text_fmt_int(OTRGetDimensionFromLeftEdgeOverride(54), HUD_TOP_Y, "%d", gHudDisplay.lives);
+    print_hud_counter(OTRGetDimensionFromLeftEdgeOverride(54), HUD_TOP_Y, gHudDisplay.lives);
 }
 
 /**
@@ -277,7 +277,7 @@ void render_hud_mario_lives(void) {
 void render_hud_coins(void) {
     print_text(OTRGetDimensionFromRightEdgeOverride(152), HUD_TOP_Y, "+"); // 'Coin' glyph
     print_text(OTRGetDimensionFromRightEdgeOverride(136), HUD_TOP_Y, "*"); // 'X' glyph
-    print_text_fmt_int(OTRGetDimensionFromRightEdgeOverride(122), HUD_TOP_Y, "%d", gHudDisplay.coins);
+    print_hud_counter(OTRGetDimensionFromRightEdgeOverride(122), HUD_TOP_Y, gHudDisplay.coins);
 }
 
 #define HUD_STARS_X (ROM_JP ? 73 : 78)
@@ -301,8 +301,8 @@ void render_hud_stars(void) {
     if (showX == 1) {
         print_text(OTRGetDimensionFromRightEdgeOverride(HUD_STARS_X) + 16, HUD_TOP_Y, "*"); // 'X' glyph
     }
-    print_text_fmt_int((showX * 14) + OTRGetDimensionFromRightEdgeOverride(HUD_STARS_X - 16),
-                       HUD_TOP_Y, "%d", gHudDisplay.stars);
+    print_hud_counter((showX * 14) + OTRGetDimensionFromRightEdgeOverride(HUD_STARS_X - 16),
+                       HUD_TOP_Y, gHudDisplay.stars);
 }
 
 /**
