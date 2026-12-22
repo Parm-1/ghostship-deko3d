@@ -2,7 +2,17 @@
 
 A Nintendo Switch fork of [HarbourMasters' Ghostship](https://github.com/HarbourMasters/Ghostship) with a native deko3d renderer tuned for stock Switch clocks. The release defaults to **unlimited draw distance and disabled model LODs**, including when using the optional **SM64 Reloaded HD** texture pack.
 
-[**Download the latest Switch release**](https://github.com/Parm-1/ghostship-deko3d/releases/latest) · [Build from source](https://github.com/Parm-1/ghostship-deko3d/blob/switch-deko3d-3.6.0/docs/switch-build.md)
+[**Download the latest Switch release**](https://github.com/Parm-1/ghostship-deko3d/releases/latest) · [Build from source](https://github.com/Parm-1/ghostship-deko3d/blob/switch-deko3d-3.7.0/docs/switch-build.md)
+
+## What’s new in 3.7.0
+
+- **Game Over restores the latest save.** Previously, the star count could jump back to the number you had when you launched the game. Saving again could overwrite newer progress. Unsaved progress still rolls back.
+- **Clearer HUD counters.** With alternate assets enabled, the lives, coin and star counters give each digit more space and clamp the texture edges. Timer spacing is unchanged.
+- **Level repairs.** Fixed stretched textures on the volcano trap in Lethal Lava Land, the green path and stone platforms in Bowser in the Dark World, and platform rims in Rainbow Ride and Bowser in the Sky. Closed gaps in Dark World, Rainbow Ride and Tiny-Huge Island.
+- **Castle lighting.** The Wing Cap beam now draws over the numbered door emblems.
+- **Optional lava horizon.** Enable **Enhancements → Graphics → Extend Lava Horizon** to fade the outdoor lava into the distance in Lethal Lava Land. It defaults off. Collision and damage boundaries stay the same.
+
+**Upgrading from 3.6.0** — Back up your saves and settings, then replace only `Ghostship.nro` in `switch/ghostship-deko3d/`. Keep your current configuration, game archive, saves and mods.
 
 ## Install on Switch
 
@@ -11,7 +21,7 @@ A Nintendo Switch fork of [HarbourMasters' Ghostship](https://github.com/Harbour
 3. Open `Ghostship.nro` from full-memory Homebrew Menu. If you use title takeover, hold **R** while launching an installed game to open Homebrew Menu.
 4. To move an existing save, copy the `saves/` directory from a compatible Ghostship 3.0.0 install into the new folder before playing.
 
-The 3.6.0 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and 53 embedded Deko3D shader programs. Existing compatible `sm64.o2r` game archives work with this release. The game holds a black screen while the renderer and game initialize. Version 3.6.0 includes render fixes in Whomp’s Fortress and nine other areas. The right edge of the Piranha Plant stairs overlaps the brick slope at both levels of detail, closing the gaps visible between treads. Both breakable walls retain a subtle diagonal line. Enable or disable Whomp King’s scaled shadow under **Enhancements → Fixes → Fix Whomp King Shadow**.
+The 3.7.0 ZIP includes the Switch executable, its `ghostship.o2r` support archive, a 52-entry shader cache seed, and 53 embedded Deko3D shader programs. Existing compatible `sm64.o2r` game archives work with this release. The game holds a black screen while the renderer and game initialize. Version 3.6.0 includes render fixes in Whomp’s Fortress and nine other areas. The right edge of the Piranha Plant stairs overlaps the brick slope at both levels of detail, closing the gaps visible between treads. Both breakable walls retain a subtle diagonal line. Enable or disable Whomp King’s scaled shadow under **Enhancements → Fixes → Fix Whomp King Shadow**.
 
 ## Optional HD textures
 
@@ -28,6 +38,7 @@ The tested HD setup uses Reloaded textures with the original model geometry. Cus
 | **ZL or ZR** | Perform the original left-trigger action |
 | **Enhancements → Graphics → Disable Draw Distance** | On, for unlimited object draw distance |
 | **Enhancements → Graphics → Disable LoD** | On, to keep full-detail models at a distance |
+| **Enhancements → Graphics → Extend Lava Horizon** | Off by default. Extends the appearance of outdoor lava in Lethal Lava Land |
 | **Settings → Graphics → CRT Filter** | Subtle by default in the ZIP. Choose Off, Subtle, or Strong |
 | **Stock Performance**, internal resolution, and VSync | Stock clocks, 1×, and VSync on |
 | **Interpolation** | 60 FPS target with the original 30 Hz game simulation |
@@ -36,7 +47,7 @@ Version 3.1.0 fixes visible terrain cracks at the Whomp’s Fortress entrance an
 
 ## 3.6.0 benchmark versus 3.5.3
 
-Fourteen fresh Ryujinx 1.4.0 runs covered six courses and Castle Grounds at 1080p docked and 720p handheld, with stock and Reloaded HD textures. The table measures emulator presentation-path returns at a 60 FPS interpolation target. P99 is the 99th-percentile interval between returns. Both input packages were tested as shipped, with the disk shader cache cleared for the cold runs. CRT was off for the version comparisons.
+Fourteen Ryujinx 1.4.0 runs covered six courses and Castle Grounds at 1080p docked and 720p handheld, with stock and Reloaded HD textures. The table measures emulator presentation-path returns at a 60 FPS interpolation target. P99 is the 99th-percentile interval between returns. Both input packages were tested as shipped, with the disk shader cache cleared for the cold runs. CRT was off for the version comparisons.
 
 | Route | 3.5.3 returns/s / P99 ms | 3.6.0 returns/s / P99 ms | 3.5.3 / 3.6.0 worst ms | Gaps over 50 ms |
 | --- | ---: | ---: | ---: | ---: |
@@ -70,8 +81,8 @@ Ryujinx measured interpolated presentation-path returns at a 60 FPS target. Dock
 
 ## Development
 
-- [Build the Switch fork from source](https://github.com/Parm-1/ghostship-deko3d/blob/switch-deko3d-3.6.0/docs/switch-build.md) for the pinned SDK and renderer instructions.
-- Prepare the pinned Deko3D renderer and embedded shader bundle before building the Switch release. [Prepared Switch shaders](https://github.com/Parm-1/ghostship-deko3d/blob/switch-deko3d-3.6.0/docs/switch-prepared-shaders.md)
+- [Build the Switch fork from source](https://github.com/Parm-1/ghostship-deko3d/blob/switch-deko3d-3.7.0/docs/switch-build.md) for the pinned SDK and renderer instructions.
+- Prepare the pinned Deko3D renderer and embedded shader bundle before building the Switch release. [Prepared Switch shaders](https://github.com/Parm-1/ghostship-deko3d/blob/switch-deko3d-3.7.0/docs/switch-prepared-shaders.md)
 - [Visit HarbourMasters' Ghostship](https://github.com/HarbourMasters/Ghostship) for desktop releases and upstream documentation.
 
 ## Credits
