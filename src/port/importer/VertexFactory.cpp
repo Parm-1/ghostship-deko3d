@@ -320,11 +320,12 @@ constexpr StoneBand stoneBands[] = {
     { "levels/bits/bits_seg7_vertex_07014968", 4, 0, 205, 267, { 3108, 1865, 1865, 3108 } },
 };
 
-void FixStoneBands(std::string_view path, std::span<Vtx> vertices) {
+void FixStoneBands(std::string_view path, Fast::Vertex& resource, size_t vertexCount) {
     for (const auto& band : stoneBands) {
-        if (band.path != path || vertices.size() != band.count) {
+        if (band.path != path || vertexCount != band.count) {
             continue;
         }
+        auto* vertices = resource.GetPointer();
         auto index = band.first;
         for (auto u : band.u) {
             auto& v = vertices[index++].v;
@@ -338,11 +339,12 @@ void FixStoneBands(std::string_view path, std::span<Vtx> vertices) {
 // The two Dark World platforms project their stone textures from above.
 // On vertical faces this samples a single line. Extend the top UVs down
 // the wall perpendicular to the existing horizontal texture direction.
-void FixDarkWorldWalls(std::string_view id, std::span<Vtx> vertices) {
+void FixDarkWorldWalls(std::string_view id, Fast::Vertex& resource, size_t vertexCount) {
     // The green winding ramp has separate vertices for the top and underside.
     // Follow Z on the bend and X along the runs, with Y for vertical relief.
-    if ((id == "3688" && vertices.size() == 15) || (id == "3778" && vertices.size() == 15) ||
-        (id == "3868" && vertices.size() == 16)) {
+    if ((id == "3688" && vertexCount == 15) || (id == "3778" && vertexCount == 15) ||
+        (id == "3868" && vertexCount == 16)) {
+        auto* vertices = resource.GetPointer();
         const size_t count = id == "3868" ? 8 : 15;
         for (size_t i = 0; i < count; ++i) {
             auto& v = vertices[i].v;
@@ -362,13 +364,14 @@ void FixDarkWorldWalls(std::string_view id, std::span<Vtx> vertices) {
         return;
     }
     const size_t expected = lip ? 8 : (side && id != "8830" ? 15 : 16);
-    if (vertices.size() != expected) {
+    if (vertexCount != expected) {
         return;
     }
 
     // Mixed buffers end with horizontal or sloped faces. Leave those intact.
     const size_t walls = end ? 4 : id == "7300" ? 11 : id == "8830" ? 12 : expected;
     // Skip archives that already provide distinct UVs along the vertical axis.
+    std::span<Vtx> vertices(resource.GetPointer(), vertexCount);
     const auto faces = vertices.first(walls);
     const bool collapsed = std::any_of(faces.begin(), faces.end(), [&](const Vtx& a) {
         return std::any_of(faces.begin(), faces.end(), [&](const Vtx& b) {
@@ -421,29 +424,29 @@ std::shared_ptr<Ship::IResource> VertexFactoryV0::ReadResource(std::shared_ptr<S
                                                               ? std::span<const VertexCorrection>(fortressCorrections)
                                                               : std::span<const VertexCorrection>(levelCorrections);
     auto vertices = std::static_pointer_cast<Fast::Vertex>(resource);
+    const auto count = vertices->GetPointerSize() / sizeof(Vtx);
     constexpr std::string_view darkWorld = "levels/bitdw/bitdw_seg7_vertex_0700";
     if (path.starts_with("levels/rr/") || path.starts_with("levels/bits/")) {
-        FixStoneBands(path, vertices->VertexList);
+        FixStoneBands(path, *vertices, count);
     } else if (path.starts_with(darkWorld)) {
-        FixDarkWorldWalls(path.substr(darkWorld.size()), vertices->VertexList);
-    } else if (path == "levels/lll/lll_seg7_vertex_07025D70" && vertices->VertexList.size() == 10) {
+        FixDarkWorldWalls(path.substr(darkWorld.size()), *vertices, count);
+    } else if (path == "levels/lll/lll_seg7_vertex_07025D70" && count == 10) {
         // Volcano falling trap. Map the two triangular ends along local Z
         // at the same 10 UV units per world unit as the sloping plate.
-        auto& v = vertices->VertexList;
+        auto* v = vertices->GetPointer();
         if (v[2].v.ob[2] == 700 && v[2].v.tc[0] == -2584 && v[5].v.ob[2] == 700 && v[5].v.tc[0] == 3544) {
             v[2].v.tc[0] += 5980;
             v[5].v.tc[0] -= 5980;
         }
-    } else if (path == "levels/lll/lll_seg7_vertex_07025C90" && vertices->VertexList.size() == 14) {
+    } else if (path == "levels/lll/lll_seg7_vertex_07025C90" && count == 14) {
         // The 102-unit return on the wooden base spans 332 UV units on
         // the adjoining face. Match that scale instead of sampling just 34.
-        auto& v = vertices->VertexList;
+        auto* v = vertices->GetPointer();
         if (v[12].v.tc[1] == 830 && v[13].v.tc[1] == 830 && v[10].v.tc[1] == 864) {
             v[12].v.tc[1] = v[13].v.tc[1] = 532;
         }
     }
     Vtx* first = nullptr;
-    const auto count = vertices->GetPointerSize() / sizeof(Vtx);
     for (const auto& correction : corrections) {
         if (correction.resource != name) {
             continue;
